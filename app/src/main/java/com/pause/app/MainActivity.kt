@@ -22,11 +22,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-/** The settings screen, laid out like a newspaper: masthead, front-page status, then sections. */
+/** The settings screen: plain type on paper. A title, then one quiet section after another. */
 class MainActivity : Activity() {
 
     private val reqSongs = 42
@@ -37,17 +34,17 @@ class MainActivity : Activity() {
     private lateinit var statusSub: TextView
     private lateinit var statusBtn: TextView
     private lateinit var helpBox: TextView
-
-    private lateinit var statSessions: TextView
-    private lateinit var statExits: TextView
-    private lateinit var statMinutes: TextView
+    private lateinit var statLine: TextView
 
     private lateinit var batteryRow: TextView
     private lateinit var batteryBtn: TextView
+    private lateinit var keepBody: LinearLayout
+    private lateinit var keepArrow: TextView
 
     private lateinit var quoteList: LinearLayout
     private lateinit var songList: LinearLayout
     private lateinit var lastLeftNote: TextView
+    private lateinit var blockedBox: LinearLayout
 
     /** Which song row is playing its preview: a song id, or "builtin". */
     private var previewKey: String? = null
@@ -69,12 +66,10 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(14), dp(20), dp(44))
+        root.setPadding(dp(24), dp(20), dp(24), dp(48))
         scroll.addView(root)
 
-        buildMasthead(root)
-        buildStatus(root)
-        buildStats(root)
+        buildHeader(root)
         buildQuotes(root)
         buildSongs(root)
         buildTiming(root)
@@ -93,31 +88,32 @@ class MainActivity : Activity() {
         renderQuotes()
         renderSongs()
         refreshLastLeft()
+        refreshBlocked()
     }
 
     override fun onPause() {
         super.onPause()
-        MusicPlayer.stop()
+        // Only stop a song preview from the list below. The stop-screen preview plays through the same
+        // player while its own screen is open, and opening that screen pauses this one.
+        if (previewKey != null) MusicPlayer.stop()
         previewKey = null
         renderSongs()
     }
 
-    // ---- newspaper furniture ------------------------------------------------------------------
+    // ---- building blocks ----------------------------------------------------------------------
 
-    /** A section: thick rule, red kicker, headline, optional italic deck, hairline, then the body. */
-    private fun section(root: LinearLayout, kicker: String, headline: String, deck: String? = null): LinearLayout {
-        root.rule(2f, 30)
-        root.addTo(Ui.label(this, kicker, Ui.RED, 11f), 10)
-        root.addTo(Ui.text(this, headline, 27f, Ui.INK, Ui.SERIF_BOLD), 2)
+    /** A section: a hairline, a headline, an optional one-line note, then the body. */
+    private fun section(root: LinearLayout, headline: String, deck: String? = null): LinearLayout {
+        root.rule(1f, 40, Ui.HAIR)
+        root.addTo(Ui.text(this, headline, 24f, Ui.INK, Ui.SERIF_BOLD), 16)
         if (deck != null) {
             val t = Ui.text(this, deck, 14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
             t.setLineSpacing(0f, 1.1f)
             root.addTo(t, 4)
         }
-        root.rule(1f, 12, Ui.HAIR)
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        root.addTo(body, 12)
+        root.addTo(body, 14)
         return body
     }
 
@@ -140,7 +136,7 @@ class MainActivity : Activity() {
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        val valueText = Ui.label(this, "$value $unit", Ui.INK, 12f)
+        val valueText = Ui.text(this, "$value $unit", 14f, Ui.INK_SOFT, Ui.SERIF)
         head.addView(Ui.text(this, label, 16f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
         head.addView(valueText)
 
@@ -152,7 +148,7 @@ class MainActivity : Activity() {
         bar.thumbTintList = ColorStateList.valueOf(Ui.INK)
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                valueText.text = "${p + minV} $unit".uppercase()
+                valueText.text = "${p + minV} $unit"
                 if (fromUser) onChange(p + minV)
             }
 
@@ -165,114 +161,53 @@ class MainActivity : Activity() {
         return col
     }
 
-    // ---- masthead + front page ----------------------------------------------------------------
-
-    private fun buildMasthead(root: LinearLayout) {
-        root.rule(4f)
-
-        val title = Ui.text(this, "The Pause", 54f, Ui.INK, Ui.SERIF_BOLD)
-        title.gravity = Gravity.CENTER
-        title.includeFontPadding = false
-        title.letterSpacing = -0.02f
-        root.addTo(title, 12)
-
-        val tag = Ui.text(this, "A breath before the scroll", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
-        tag.gravity = Gravity.CENTER
-        root.addTo(tag, 4)
-
-        root.rule(1f, 12)
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.setPadding(0, dp(7), 0, dp(7))
-        val date = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).format(Date())
-        row.addView(Ui.label(this, date, Ui.INK, 10.5f), lp(0, wrap, 1.5f))
-        val price = Ui.label(this, "Price: one deep breath", Ui.INK, 10.5f)
-        price.gravity = Gravity.END
-        row.addView(price, lp(0, wrap, 1f))
-        root.addTo(row)
-        root.doubleRule()
+    /** Small tappable text, underlined. */
+    private fun link(text: String, color: Int = Ui.INK_SOFT, onClick: () -> Unit): TextView {
+        val t = Ui.text(this, text, 14f, color, Ui.SERIF)
+        t.paintFlags = t.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+        t.setPadding(0, dp(8), dp(8), dp(8))
+        t.setOnClickListener { onClick() }
+        return t
     }
 
-    private fun buildStatus(root: LinearLayout) {
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.background = Ui.box(this, Ui.PAPER_SHADE, Ui.INK, 2f)
-        box.setPadding(dp(16), dp(14), dp(16), dp(16))
+    // ---- title + status -----------------------------------------------------------------------
 
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = Gravity.CENTER_VERTICAL
-        top.addView(Ui.label(this, "Stop press · Guard status", Ui.RED, 11f), lp(0, wrap, 1f))
-        statusWord = Ui.text(this, "", 30f, Ui.INK, Ui.SERIF_BOLD)
-        top.addView(statusWord)
-        box.addTo(top)
+    private fun buildHeader(root: LinearLayout) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val title = Ui.text(this, "Pause", 40f, Ui.INK, Ui.SERIF_BOLD)
+        title.includeFontPadding = false
+        row.addView(title, lp(0, wrap, 1f))
+        statusWord = Ui.text(this, "", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        row.addView(statusWord)
+        root.addTo(row, 8)
+
+        statLine = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF)
+        root.addTo(statLine, 8)
 
         statusSub = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF)
         statusSub.setLineSpacing(0f, 1.1f)
-        box.addTo(statusSub, 6)
+        root.addTo(statusSub, 20)
 
         statusBtn = Ui.button(this, "Turn the guard on", true) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             Toast.makeText(this, "Find “Pause” and switch it on", Toast.LENGTH_LONG).show()
         }
-        box.addTo(statusBtn, 14)
+        root.addTo(statusBtn, 14)
 
-        helpBox = Ui.text(
-            this,
-            "Switch greyed out? Android blocks apps installed from outside the Play Store at first. " +
-                "Tap here → ⋮ menu → Allow restricted settings, then try again.",
-            13f, Ui.INK_SOFT, Ui.SERIF_ITALIC
-        )
-        helpBox.paintFlags = helpBox.paintFlags or Paint.UNDERLINE_TEXT_FLAG
-        helpBox.setOnClickListener {
+        helpBox = link("Switch greyed out? Tap here → ⋮ menu → Allow restricted settings.") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
-        box.addTo(helpBox, 12)
-
-        root.addTo(box, 18)
-    }
-
-    private fun statCol(num: TextView, label: String): LinearLayout {
-        val c = LinearLayout(this)
-        c.orientation = LinearLayout.VERTICAL
-        c.gravity = Gravity.CENTER_HORIZONTAL
-        num.gravity = Gravity.CENTER
-        c.addView(num)
-        val l = Ui.label(this, label, Ui.INK_SOFT, 10.5f)
-        l.gravity = Gravity.CENTER
-        c.addView(l)
-        return c
-    }
-
-    private fun vline(): View {
-        val v = View(this)
-        v.setBackgroundColor(Ui.HAIR)
-        return v
-    }
-
-    private fun buildStats(root: LinearLayout) {
-        val body = section(root, "Today's figures", "By the numbers")
-
-        statSessions = Ui.text(this, "0", 40f, Ui.INK, Ui.SERIF_BOLD)
-        statExits = Ui.text(this, "0", 40f, Ui.RED, Ui.SERIF_BOLD)
-        statMinutes = Ui.text(this, "0", 40f, Ui.INK, Ui.SERIF_BOLD)
-
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.addView(statCol(statSessions, "Check-ins"), lp(0, wrap, 1f))
-        row.addView(vline(), lp(Ui.px(this, 1f), match))
-        row.addView(statCol(statExits, "Closed early"), lp(0, wrap, 1f))
-        row.addView(vline(), lp(Ui.px(this, 1f), match))
-        row.addView(statCol(statMinutes, "Min scrolled"), lp(0, wrap, 1f))
-        body.addTo(row)
+        root.addTo(helpBox, 6)
     }
 
     // ---- your words ---------------------------------------------------------------------------
 
     private fun buildQuotes(root: LinearLayout) {
         val body = section(
-            root, "Letters to the editor", "Your words",
-            "Shown when you pause and when it's time to stop. Tap the ♪ line under a quote to pick its song."
+            root, "Your words",
+            "Shown when you pause and when it's time to stop. Tap ♪ under a quote to pick its song."
         )
 
         quoteList = LinearLayout(this)
@@ -281,35 +216,31 @@ class MainActivity : Activity() {
 
         val input = EditText(this)
         input.hint = "Write a line to remind yourself…"
-        input.setHintTextColor(android.graphics.Color.parseColor("#8C8576"))
+        input.setHintTextColor(Ui.HINT)
         input.setTextColor(Ui.INK)
         input.typeface = Ui.SERIF
-        input.textSize = 16f
-        input.background = Ui.box(this, Ui.PAPER_SHADE, Ui.INK, 1.5f)
-        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        input.textSize = 17f
+        input.background = null
+        input.setPadding(0, dp(12), 0, dp(10))
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE
         input.maxLines = 4
-        body.addTo(input, 18)
+        body.addTo(input, 16)
+        body.rule(1.5f, 0, Ui.INK)
 
-        body.addTo(Ui.button(this, "Add to my quotes", true) {
+        body.addTo(Ui.button(this, "Add quote", false) {
             val t = input.text.toString().trim()
             if (t.isNotEmpty()) {
                 Prefs.setQuotes(this, Prefs.quotes(this) + Quote(t, null))
                 input.setText("")
                 renderQuotes()
             }
-        }, 10)
+        }, 14)
 
-        val starter = Ui.label(this, "Add the starter quotes back", Ui.INK_SOFT, 11f)
-        starter.gravity = Gravity.CENTER
-        starter.paintFlags = starter.paintFlags or Paint.UNDERLINE_TEXT_FLAG
-        starter.setPadding(0, dp(14), 0, dp(4))
-        starter.setOnClickListener {
+        body.addTo(link("Add the starter quotes back") {
             Prefs.addStarterQuotes(this)
             renderQuotes()
-        }
-        body.addTo(starter, 4)
+        }, 6)
 
         renderQuotes()
     }
@@ -324,7 +255,7 @@ class MainActivity : Activity() {
         qs.forEachIndexed { i, q ->
             val item = LinearLayout(this)
             item.orientation = LinearLayout.VERTICAL
-            item.setPadding(0, dp(12), 0, dp(6))
+            item.setPadding(0, dp(14), 0, dp(4))
 
             val qt = Ui.text(this, "“${q.text}”", 17f, Ui.INK, Ui.SERIF_ITALIC)
             qt.setLineSpacing(0f, 1.12f)
@@ -334,15 +265,14 @@ class MainActivity : Activity() {
             meta.orientation = LinearLayout.HORIZONTAL
             meta.gravity = Gravity.CENTER_VERTICAL
 
-            val song = Ui.label(this, "♪  " + Prefs.songLabel(this, q) + "  ▾", Ui.INK, 11f)
-            song.paintFlags = song.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            val song = Ui.text(this, "♪  " + Prefs.songLabel(this, q) + "  ▾", 13.5f, Ui.INK_SOFT, Ui.SERIF)
             song.maxLines = 1
             song.ellipsize = TextUtils.TruncateAt.END
             song.setPadding(0, dp(8), dp(8), dp(8))
             song.setOnClickListener { chooseSong(i) }
             meta.addView(song, lp(0, wrap, 1f))
 
-            val del = Ui.label(this, "Remove", Ui.RED, 11f)
+            val del = Ui.text(this, "Remove", 13.5f, Ui.RED, Ui.SERIF)
             del.setPadding(dp(8), dp(8), 0, dp(8))
             del.setOnClickListener {
                 val l = Prefs.quotes(this).toMutableList()
@@ -392,11 +322,11 @@ class MainActivity : Activity() {
 
     private fun buildSongs(root: LinearLayout) {
         val body = section(
-            root, "The music desk", "Your songs",
-            "Add as many as you like. Give a quote its own song above, or let Shuffle pick one each time."
+            root, "Music",
+            "Add as many songs as you like. Give a quote its own song above, or let Shuffle pick one."
         )
 
-        body.addTo(toggleRow("Play music with the stop screen", Prefs.musicEnabled(this)) { on ->
+        body.addTo(toggleRow("Play music on the stop screen", Prefs.musicEnabled(this)) { on ->
             Prefs.setMusicEnabled(this, on)
         })
         body.rule(1f, 0, Ui.HAIR)
@@ -405,17 +335,17 @@ class MainActivity : Activity() {
         songList.orientation = LinearLayout.VERTICAL
         body.addTo(songList, 4)
 
-        body.addTo(Ui.button(this, "+ Add songs from my phone", true) { pickSongs() }, 16)
+        body.addTo(Ui.button(this, "Add songs from my phone", false) { pickSongs() }, 16)
         renderSongs()
     }
 
     private fun renderSongs() {
         songList.removeAllViews()
-        songRow(Prefs.SONG_BUILTIN, "Built-in calm loop", null, false)
-        for (s in Prefs.songs(this)) songRow(s.id, s.name, s.uri, true)
+        songRow(Prefs.SONG_BUILTIN, "Built-in calm loop", null, false, emptyList())
+        for (s in Prefs.songs(this)) songRow(s.id, s.name, s.uri, true, s.parts)
     }
 
-    private fun songRow(key: String, name: String, uri: String?, removable: Boolean) {
+    private fun songRow(key: String, name: String, uri: String?, removable: Boolean, parts: List<Part>) {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
@@ -425,16 +355,36 @@ class MainActivity : Activity() {
         val play = Ui.text(this, if (playing) "■" else "▶︎", 18f, Ui.INK, Ui.SERIF_BOLD)
         play.gravity = Gravity.CENTER
         play.setPadding(dp(2), dp(10), dp(16), dp(10))
-        play.setOnClickListener { togglePreview(key, uri) }
+        play.setOnClickListener { togglePreview(key, uri, parts) }
         row.addView(play)
 
+        // the name, and under it which part of the song plays (tap to choose)
+        val mid = LinearLayout(this)
+        mid.orientation = LinearLayout.VERTICAL
         val nm = Ui.text(this, name, 16f, Ui.INK, Ui.SERIF)
         nm.maxLines = 1
         nm.ellipsize = TextUtils.TruncateAt.END
-        row.addView(nm, lp(0, wrap, 1f))
+        mid.addView(nm)
+        if (removable) {
+            val label = when (parts.size) {
+                0 -> "Whole song  ·  choose parts ›"
+                1 -> "1 part  ·  edit ›"
+                else -> "${parts.size} parts  ·  edit ›"
+            }
+            val pl = Ui.text(this, label, 13.5f, Ui.INK_SOFT, Ui.SERIF)
+            pl.paintFlags = pl.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            pl.setPadding(0, dp(4), dp(8), dp(4))
+            pl.setOnClickListener {
+                val i = Intent(this, SongPartsActivity::class.java)
+                i.putExtra(SongPartsActivity.EXTRA_ID, key)
+                startActivity(i)
+            }
+            mid.addView(pl)
+        }
+        row.addView(mid, lp(0, wrap, 1f))
 
         if (removable) {
-            val del = Ui.label(this, "Remove", Ui.RED, 11f)
+            val del = Ui.text(this, "Remove", 13.5f, Ui.RED, Ui.SERIF)
             del.setPadding(dp(12), dp(10), 0, dp(10))
             del.setOnClickListener {
                 if (previewKey == key) {
@@ -452,12 +402,12 @@ class MainActivity : Activity() {
         songList.rule(1f, 0, Ui.HAIR)
     }
 
-    private fun togglePreview(key: String, uri: String?) {
+    private fun togglePreview(key: String, uri: String?, parts: List<Part>) {
         if (previewKey == key) {
             MusicPlayer.stop()
             previewKey = null
         } else {
-            MusicPlayer.start(this, uri, true)
+            MusicPlayer.start(this, uri, true, parts)
             previewKey = key
         }
         renderSongs()
@@ -516,8 +466,8 @@ class MainActivity : Activity() {
     // ---- timing + apps ------------------------------------------------------------------------
 
     private fun buildTiming(root: LinearLayout) {
-        val body = section(root, "The schedule", "Timing")
-        body.addTo(sliderRow("First nudge after", 1, 15, Prefs.firstMin(this), "min") { Prefs.setFirstMin(this, it) })
+        val body = section(root, "Timing")
+        body.addTo(sliderRow("First stop screen after", 1, 15, Prefs.firstMin(this), "min") { Prefs.setFirstMin(this, it) })
         body.addTo(sliderRow("Then remind me every", 1, 10, Prefs.repeatMin(this), "min") { Prefs.setRepeatMin(this, it) }, 16)
         body.addTo(
             sliderRow("Same task if I come back within", 1, 10, Prefs.graceMin(this), "min") {
@@ -527,10 +477,22 @@ class MainActivity : Activity() {
         body.addTo(toggleRow("Make me wait before “Keep scrolling”", Prefs.hardMode(this)) { on ->
             Prefs.setHardMode(this, on)
         }, 10)
+
+        // The timer pill can be dragged anywhere while it's showing; this puts it back.
+        body.addTo(
+            Ui.text(
+                this, "Drag the timer anywhere while it's on screen. Pause remembers the spot.",
+                14f, Ui.INK_SOFT, Ui.SERIF_ITALIC
+            ), 14
+        )
+        body.addTo(link("Put the timer back at the top", Ui.INK) {
+            Prefs.resetPill(this)
+            Toast.makeText(this, "The timer is back at the top", Toast.LENGTH_SHORT).show()
+        }, 4)
     }
 
     private fun buildApps(root: LinearLayout) {
-        val body = section(root, "The watchlist", "Guarded apps", "Pause asks before these open. Instagram is on by default.")
+        val body = section(root, "Guarded apps", "Pause asks before these open.")
         val on = Prefs.guarded(this)
         for ((pkg, label) in Prefs.APPS) {
             body.addTo(toggleRow(label, on.contains(pkg)) { checked ->
@@ -545,33 +507,47 @@ class MainActivity : Activity() {
     // ---- keep running -------------------------------------------------------------------------
 
     private fun step(body: LinearLayout, num: String, head: String, tip: String, btn: String?, onBtn: (() -> Unit)?) {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-
-        val n = Ui.text(this, num, 34f, Ui.RED, Ui.SERIF_BOLD)
-        n.includeFontPadding = false
-        row.addView(n, lp(dp(36), wrap))
-
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.addTo(Ui.text(this, head, 17f, Ui.INK, Ui.SERIF_BOLD))
+        body.addTo(Ui.text(this, "$num.  $head", 16f, Ui.INK, Ui.SERIF_BOLD), 20)
         val t = Ui.text(this, tip, 14f, Ui.INK_SOFT, Ui.SERIF)
         t.setLineSpacing(0f, 1.1f)
-        col.addTo(t, 3)
-        if (btn != null && onBtn != null) col.addTo(Ui.button(this, btn, true) { onBtn() }, 10)
-        row.addView(col, lp(0, wrap, 1f))
+        body.addTo(t, 4)
+        if (btn != null && onBtn != null) body.addTo(Ui.button(this, btn, false) { onBtn() }, 10)
+    }
 
-        body.addTo(row, 18)
+    private fun setKeepOpen(open: Boolean) {
+        keepBody.visibility = if (open) View.VISIBLE else View.GONE
+        keepArrow.text = if (open) "▴" else "▾"
     }
 
     private fun buildKeepAlive(root: LinearLayout) {
-        val body = section(
-            root, "Staying on duty", "Keep Pause running",
-            "Some phones close background apps when you swipe them away. Do these once."
+        root.rule(1f, 40, Ui.HAIR)
+
+        // folded away until it is needed; tap the heading to open it
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.setPadding(0, dp(16), 0, dp(4))
+        head.addView(Ui.text(this, "Keep Pause running", 24f, Ui.INK, Ui.SERIF_BOLD), lp(0, wrap, 1f))
+        keepArrow = Ui.text(this, "▾", 20f, Ui.INK_SOFT, Ui.SERIF)
+        head.addView(keepArrow)
+        head.setOnClickListener { setKeepOpen(keepBody.visibility != View.VISIBLE) }
+        root.addTo(head)
+
+        keepBody = LinearLayout(this)
+        keepBody.orientation = LinearLayout.VERTICAL
+        keepBody.visibility = View.GONE
+        root.addTo(keepBody, 0)
+        val body = keepBody
+
+        val deck = Ui.text(
+            this, "Some phones close background apps when you swipe them away. Do these once.",
+            14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC
         )
+        deck.setLineSpacing(0f, 1.1f)
+        body.addTo(deck, 4)
 
         batteryRow = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF_BOLD)
-        body.addTo(batteryRow)
+        body.addTo(batteryRow, 18)
         batteryBtn = Ui.button(this, "Allow unrestricted battery", false) {
             KeepAlive.requestBatteryUnrestricted(this)
         }
@@ -590,7 +566,7 @@ class MainActivity : Activity() {
         step(
             body, "3", "Test it",
             "Swipe Pause out of Recents, then open Instagram. The question screen should still appear. " +
-                "If it doesn't, open Pause again: the box at the top says whether Android switched the guard off.",
+                "If it doesn't, open Pause again: the top of the page says whether Android switched the guard off.",
             null, null
         )
     }
@@ -598,36 +574,45 @@ class MainActivity : Activity() {
     // ---- footer -------------------------------------------------------------------------------
 
     private fun buildFooter(root: LinearLayout) {
-        root.rule(2f, 30)
+        root.rule(1f, 40, Ui.HAIR)
+
+        // Shown only if the phone refused to open the full-screen stop screen from the background.
+        blockedBox = LinearLayout(this)
+        blockedBox.orientation = LinearLayout.VERTICAL
+        val blockedText = Ui.text(
+            this,
+            "Your phone blocked the full-screen stop screen, so Pause drew a plain one over Instagram, " +
+                "and Instagram keeps playing under it. Allow “Display pop-up windows while running in " +
+                "the background” for Pause (on Xiaomi: Other permissions), then preview again.",
+            14f, Ui.RED, Ui.SERIF
+        )
+        blockedText.setLineSpacing(0f, 1.1f)
+        blockedBox.addTo(blockedText)
+        blockedBox.addTo(Ui.button(this, KeepAlive.buttonLabel(), false) {
+            if (!KeepAlive.openAutostart(this)) {
+                Toast.makeText(
+                    this,
+                    "Opened Pause's app page. Look for Other permissions and allow pop-up windows.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }, 12)
+        root.addTo(blockedBox, 24)
+
         root.addTo(Ui.button(this, "Preview the stop screen", false) {
             val s = PauseService.instance
             if (s == null) {
                 Toast.makeText(this, "Turn the guard on first", Toast.LENGTH_SHORT).show()
             } else {
                 s.previewNudge()
+                // If the phone blocks the full screen, the service finds out after a moment.
+                blockedBox.postDelayed({ refreshBlocked() }, 2300)
             }
-        }, 18)
+        }, 24)
 
-        root.doubleRule(26)
-        val note = Ui.text(
-            this,
-            "Easy on your battery: Pause has no background loop. It only wakes when an app window opens, " +
-                "does nothing while your screen is off, and never reads what's on your screen.",
-            13f, Ui.INK_SOFT, Ui.SERIF_ITALIC
-        )
-        note.gravity = Gravity.CENTER
-        note.setLineSpacing(0f, 1.15f)
-        root.addTo(note, 12)
-
-        root.addTo(
-            Ui.label(this, "Printed on your phone · no ads · no background loop", Ui.INK, 10f).also {
-                it.gravity = Gravity.CENTER
-            }, 12
-        )
-
-        lastLeftNote = Ui.text(this, "", 11.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        lastLeftNote = Ui.text(this, "", 12f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
         lastLeftNote.gravity = Gravity.CENTER
-        root.addTo(lastLeftNote, 14)
+        root.addTo(lastLeftNote, 20)
     }
 
     // ---- refreshers ---------------------------------------------------------------------------
@@ -640,15 +625,16 @@ class MainActivity : Activity() {
 
     private fun refreshStatus() {
         val on = serviceEnabled()
-        statusWord.text = if (on) "ON DUTY" else "OFF"
-        statusWord.setTextColor(if (on) Ui.INK else Ui.RED)
-        statusSub.text = when {
-            on -> "Pause will ask before a guarded app opens."
-            Prefs.guardWasOn(this) -> "Android switched the guard off in the background. Turn it back on, " +
-                "then do the steps in “Keep Pause running” below."
-            else -> "Needs the Accessibility permission to notice when Instagram opens."
+        statusWord.text = if (on) "On duty" else "Off"
+        statusWord.setTextColor(if (on) Ui.INK_SOFT else Ui.RED)
+        statusSub.text = if (Prefs.guardWasOn(this)) {
+            "Android switched the guard off in the background. Turn it back on, then open " +
+                "“Keep Pause running” below."
+        } else {
+            "Pause needs the Accessibility permission to notice when Instagram opens."
         }
         val vis = if (on) View.GONE else View.VISIBLE
+        statusSub.visibility = vis
         statusBtn.visibility = vis
         helpBox.visibility = vis
     }
@@ -658,12 +644,17 @@ class MainActivity : Activity() {
         batteryRow.text = if (ok) "✓  Battery: unrestricted" else "!  Android still limits Pause in the background"
         batteryRow.setTextColor(if (ok) Ui.INK else Ui.RED)
         batteryBtn.visibility = if (ok) View.GONE else View.VISIBLE
+        // Open the section on its own when something there needs fixing.
+        if (!ok || (Prefs.guardWasOn(this) && !serviceEnabled())) setKeepOpen(true)
     }
 
     private fun refreshStats() {
-        statSessions.text = Prefs.todaySessions(this).toString()
-        statExits.text = Prefs.todayExits(this).toString()
-        statMinutes.text = (Prefs.todayMs(this) / 60000L).toString()
+        statLine.text = "Today  ·  ${Prefs.todaySessions(this)} check-ins  ·  " +
+            "${Prefs.todayExits(this)} closed early  ·  ${Prefs.todayMs(this) / 60000L} min scrolled"
+    }
+
+    private fun refreshBlocked() {
+        blockedBox.visibility = if (Prefs.nudgeBlocked(this)) View.VISIBLE else View.GONE
     }
 
     private fun refreshLastLeft() {

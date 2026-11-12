@@ -2,5 +2,6 @@
 <resources>
     <color name="paper">#F3EEE2</color>
     <color name="ink">#151515</color>
+    <color name="night">#141414</color>
     <color name="ic_launcher_background">#151515</color>
 </resources>

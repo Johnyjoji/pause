@@ -2,9 +2,14 @@
 
 Every time you open Instagram, Pause covers it with one question: **what are you here for?**
 Type a task ("find a movie", "reply to Aarav"), tap Start, and a small pill with your task and a
-timer floats at the top. When the time you allowed is up, a full-screen **stop-scrolling screen**
-appears with your task, a breathing orb, one of **your own quotes**, and **your chosen music**. The
-reel underneath is paused while it plays.
+timer floats at the top. **Drag the pill anywhere** (say, away from Instagram's search bar) and Pause
+remembers the spot; "Put the timer back at the top" in Timing resets it. When the time you allowed is up, a full-screen **stop-scrolling screen**
+appears with **one of your own quotes set huge in the middle of the page** (it shows first, then your
+task, a small breathing ring and the buttons fade in) and **your chosen music**.
+
+The stop screen is a full screen of its own, not a layer on top of Instagram. That covers Instagram
+completely, so Android stops it and the reel pauses while your music plays. "Keep scrolling" closes the
+stop screen and Instagram is right where you left it.
 
 ## Build the APK (free, ~5 minutes, no installs)
 
@@ -43,12 +48,27 @@ off. Do these once (the **Keep Pause running** card in the app opens the right s
 If Android switches the guard off anyway, the card at the top of the app says so the next time you open it.
 Turn the guard back on there.
 
+## If Instagram still plays under the stop screen
+
+Some phones (Xiaomi / Redmi / POCO especially) don't let an app open a full screen from the background
+unless you allow it. When that happens Pause falls back to a plain screen drawn over Instagram, which
+cannot pause the reel, and a red note appears near the bottom of the app. Fix it once:
+
+1. Open **Settings → Apps → Manage apps → Pause → Other permissions** (the red note's button goes there).
+2. Allow **Display pop-up windows while running in the background**. On some phones also allow
+   **Show on lock screen**.
+3. Tap **Preview the stop screen**. If the red note goes away and Instagram is not behind it, it works.
+
 ## Customise (all inside the app)
 
 - **Your words** – add or delete quotes. They show on the question screen and the stop screen.
 - **Your songs** – add as many songs as you like from your phone (select several at once). Tap the
   ♪ line under any quote to give it its own song, the built-in calm loop, or "Shuffle my songs".
   When the stop screen appears, a quote is picked and its song plays with it.
+- **Parts of a song** – under each song, tap "Whole song · choose parts". Set where a part starts and
+  ends with the two sliders (or the −1s / +1s nudges), tap Play to hear it, then "Add this part". Add as
+  many parts as you want: they play one after another with a short fade between them, then start over.
+  With no parts chosen, the whole song plays.
 - **Timing** – first nudge after N min, repeat every N min, how long you can leave and return to
   the same task, and an optional 8-second wait before "Keep scrolling".
 - **Guarded apps** – Instagram by default; YouTube, Facebook, Snapchat, X and Reddit are optional.
@@ -59,11 +79,16 @@ Turn the guard back on there.
 - No background loop, no foreground notification, no wakelocks, no network, no libraries.
 - Screen off or Instagram closed = nothing scheduled at all.
 - It cannot read your screen (`canRetrieveWindowContent` is off). It only sees which app is open.
-- Screens are drawn as accessibility overlays, so the "draw over other apps" permission isn't needed.
+- The question screen and the timer pill are drawn as accessibility overlays, so the "draw over other
+  apps" permission isn't needed. The stop screen is an ordinary screen that closes itself the moment you
+  leave it.
 
 ## Files worth knowing
 
 - `PauseService.kt` – detects Instagram opening, runs the session, shows the screens
-- `Views.kt` – the question screen, the timer pill and the stop screen
+- `Views.kt` – the question screen, the timer pill and the stop screen's layout
+- `NudgeActivity.kt` – the full-screen window that holds the stop screen
+- `SongPartsActivity.kt` – choosing which parts of a song to play
+- `MusicPlayer.kt` – plays the song (or its parts) while the stop screen is up
 - `MainActivity.kt` – the settings screen
 - `Prefs.kt` – default quotes and settings

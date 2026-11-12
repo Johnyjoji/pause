@@ -12,8 +12,14 @@ import java.util.UUID
 /** A line you want to read when it's time to stop. [song] is null (shuffle), Prefs.SONG_BUILTIN, or a Song id. */
 data class Quote(val text: String, val song: String? = null)
 
-/** A song from your phone. [uri] is kept readable with a persistable permission. */
-data class Song(val id: String, val uri: String, val name: String)
+/** A stretch of a song to play, in milliseconds from the start of the file. */
+data class Part(val startMs: Long, val endMs: Long)
+
+/**
+ * A song from your phone. [uri] is kept readable with a persistable permission. [parts] are the stretches
+ * to play, in order; empty means the whole song.
+ */
+data class Song(val id: String, val uri: String, val name: String, val parts: List<Part> = emptyList())
 
 /** All settings + tiny daily stats. Plain SharedPreferences, read on demand (no listeners, no polling). */
 object Prefs {
@@ -75,6 +81,21 @@ object Prefs {
     fun lastLeft(c: Context): String? = sp(c).getString("last_left", null)
     fun setLastLeft(c: Context, pkg: String) = sp(c).edit().putString("last_left", pkg).apply()
 
+    /** True if the last try to open the full-screen stop screen from the background was blocked by the phone
+     *  (Pause then shows the overlay version, which cannot pause Instagram). Cleared when one opens. */
+    fun nudgeBlocked(c: Context): Boolean = sp(c).getBoolean("nudge_blocked", false)
+    fun setNudgeBlocked(c: Context, v: Boolean) = sp(c).edit().putBoolean("nudge_blocked", v).apply()
+
+    // ---- where you put the timer pill -----------------------------------------------------------
+    /** Pixels right (+) or left (-) of the screen's centre. */
+    fun pillX(c: Context): Int = sp(c).getInt("pill_x", 0)
+
+    /** Pixels from the top of the screen, or -1 for the default spot just under the status bar. */
+    fun pillY(c: Context): Int = sp(c).getInt("pill_y", -1)
+
+    fun setPill(c: Context, x: Int, y: Int) = sp(c).edit().putInt("pill_x", x).putInt("pill_y", y).apply()
+    fun resetPill(c: Context) = sp(c).edit().remove("pill_x").remove("pill_y").apply()
+
     // ---- quotes -------------------------------------------------------------------------------
     fun quotes(c: Context): List<Quote> {
         val raw = sp(c).getString("quotes", null) ?: return DEFAULT_QUOTES
@@ -134,7 +155,15 @@ object Prefs {
             val out = ArrayList<Song>()
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(Song(o.getString("id"), o.getString("u"), o.getString("n")))
+                val parts = ArrayList<Part>()
+                val pa = o.optJSONArray("p")
+                if (pa != null) {
+                    for (j in 0 until pa.length()) {
+                        val pr = pa.getJSONArray(j)
+                        parts.add(Part(pr.getLong(0), pr.getLong(1)))
+                    }
+                }
+                out.add(Song(o.getString("id"), o.getString("u"), o.getString("n"), parts))
             }
             out
         } catch (e: Exception) {
@@ -149,6 +178,9 @@ object Prefs {
             o.put("id", s.id)
             o.put("u", s.uri)
             o.put("n", s.name)
+            val pa = JSONArray()
+            for (p in s.parts) pa.put(JSONArray().put(p.startMs).put(p.endMs))
+            o.put("p", pa)
             a.put(o)
         }
         sp(c).edit().putString("songs", a.toString()).apply()
@@ -168,15 +200,22 @@ object Prefs {
         setQuotes(c, quotes(c).map { if (it.song == id) it.copy(song = null) else it })
     }
 
-    /** The file to play with this quote, or null for the built-in calm loop. */
-    fun songUriFor(c: Context, q: Quote): String? {
+    fun songById(c: Context, id: String): Song? = songs(c).firstOrNull { it.id == id }
+
+    /** Saves which parts of a song to play. An empty list means the whole song. */
+    fun setSongParts(c: Context, id: String, parts: List<Part>) {
+        saveSongs(c, songs(c).map { if (it.id == id) it.copy(parts = parts) else it })
+    }
+
+    /** The song to play with this quote (with its parts), or null for the built-in calm loop. */
+    fun songFor(c: Context, q: Quote): Song? {
         if (q.song == SONG_BUILTIN) return null
         val all = songs(c)
         if (q.song != null) {
             val s = all.firstOrNull { it.id == q.song }
-            if (s != null) return s.uri
+            if (s != null) return s
         }
-        return if (all.isEmpty()) null else all.random().uri
+        return if (all.isEmpty()) null else all.random()
     }
 
     /** What to show next to a quote in settings. */

@@ -58,7 +58,16 @@ class PauseService : AccessibilityService() {
 
     private var gateView: GateView? = null
     private var pillView: PillView? = null
-    private var nudgeView: NudgeView? = null
+    private var pillLp: WindowManager.LayoutParams? = null // the pill's window position, changed while you drag it
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var nudgeView: NudgeView? = null // only used by the overlay fallback of the stop screen
+
+    // The stop screen is a full-screen Activity (NudgeActivity), so Instagram is covered and pauses.
+    private var nudgeLaunching = false // asked for, not on screen yet
+    private var nudgeIsPreview = false
+    private var nudgeArgs: NudgeArgs? = null
+    private var ignoreOwnUntil = 0L // Pause's own screens open and close around now: not "you left Instagram"
 
     // Which app is on screen
     private var inTarget = false
@@ -82,7 +91,27 @@ class PauseService : AccessibilityService() {
     private var leftAt = 0L // elapsedRealtime when the guarded app was last left
 
     private val nudgeRunnable = Runnable {
-        if (inTarget && sessionActive && nudgeView == null) showNudge(false)
+        if (inTarget && sessionActive && !nudgeUp()) showNudge(false)
+    }
+
+    /** The full-screen stop screen did not open in time: the phone blocked it. Fall back to the overlay. */
+    private val launchCheck = Runnable {
+        if (nudgeLaunching) {
+            nudgeLaunching = false
+            Prefs.setNudgeBlocked(this, true)
+            showNudgeOverlay()
+        }
+    }
+
+    /** After "Keep scrolling": Instagram is back in front, so bring the pill and the clock back. */
+    private val restoreRunnable = Runnable {
+        if (inTarget && sessionActive && !nudgeUp()) {
+            if (fgStart == 0L) startClock()
+            showPill()
+            handler.removeCallbacks(tickRunnable)
+            handler.post(tickRunnable)
+            scheduleNudge()
+        }
     }
 
     private val resumeRunnable = Runnable { resumePending() }
@@ -169,8 +198,8 @@ class PauseService : AccessibilityService() {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
 
-        // Our own overlays can raise window events; they must not look like "you left Instagram".
-        if (pkg == packageName && overlaysShowing()) return
+        // Our own screens can raise window events; they must not look like "you left Instagram".
+        if (pkg == packageName && (overlaysShowing() || SystemClock.elapsedRealtime() < ignoreOwnUntil)) return
         if (isTransient(pkg)) return
 
         sleepPendingPkg = null
@@ -182,7 +211,14 @@ class PauseService : AccessibilityService() {
         }
     }
 
-    private fun overlaysShowing(): Boolean = gateView != null || pillView != null || nudgeView != null
+    private fun overlaysShowing(): Boolean = gateView != null || pillView != null || nudgeUp()
+
+    /** True while the stop screen is on its way up, or on screen (as the Activity or as the fallback overlay). */
+    private fun nudgeUp(): Boolean {
+        if (nudgeView != null || nudgeLaunching) return true
+        val a = NudgeActivity.current
+        return a != null && !a.closing
+    }
 
     private fun isTransient(pkg: String): Boolean {
         if (pkg == packageName) return false
@@ -267,6 +303,7 @@ class PauseService : AccessibilityService() {
         }
         handler.removeCallbacks(nudgeRunnable)
         handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(restoreRunnable)
         removeGate()
         removePill()
         removeNudge()
@@ -339,27 +376,105 @@ class PauseService : AccessibilityService() {
     }
 
     private fun showNudge(preview: Boolean) {
-        if (nudgeView != null) return
+        if (nudgeUp()) return
         // The quote decides the song: each quote can have its own, or shuffle from your library.
         val quote = Prefs.randomQuote(this)
-        MusicPlayer.start(this, Prefs.songUriFor(this, quote))
         val task = if (preview) "Find a movie to watch" else (sessionTask ?: "something that matters")
         val spent = if (preview) 4 * 60_000L else fgTotalMs()
         val hold = if (Prefs.hardMode(this)) (if (preview) 3 else 8) else 0
+        val args = NudgeArgs(task, quote.text, spent, hold)
+
+        nudgeArgs = args
+        nudgeIsPreview = preview
+        val song = Prefs.songFor(this, quote)
+        MusicPlayer.start(this, song?.uri, parts = song?.parts ?: emptyList())
+        if (!preview) removePill() // the pill would sit on top of the stop screen
+
+        // Open the stop screen as a full screen of its own. Instagram is then covered, Android stops it,
+        // and the reel pauses. If the phone refuses to open it from the background, launchCheck shows
+        // the overlay version instead after a moment.
+        nudgeLaunching = true
+        ignoreOwnUntil = SystemClock.elapsedRealtime() + 2500
+        val i = Intent(this, NudgeActivity::class.java)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        i.putExtra(NudgeActivity.EXTRA_TASK, args.task)
+        i.putExtra(NudgeActivity.EXTRA_QUOTE, args.quote)
+        i.putExtra(NudgeActivity.EXTRA_SPENT, args.spent)
+        i.putExtra(NudgeActivity.EXTRA_HOLD, args.hold)
+        try {
+            startActivity(i)
+            handler.removeCallbacks(launchCheck)
+            handler.postDelayed(launchCheck, 1500)
+        } catch (e: Exception) {
+            nudgeLaunching = false
+            Prefs.setNudgeBlocked(this, true)
+            showNudgeOverlay()
+        }
+    }
+
+    /** The old way: a screen drawn over Instagram. It works everywhere but cannot pause the reel. */
+    private fun showNudgeOverlay() {
+        val args = nudgeArgs ?: return
+        if (nudgeView != null) return
         val v = NudgeView(
-            this, task, quote.text, spent, hold,
-            onClose = { if (preview) removeNudge() else exitApp() },
-            onKeep = { if (preview) removeNudge() else snooze() }
+            this, args.task, args.quote, args.spent, args.hold,
+            statusBarHeight() + Ui.dp(this, 10),
+            onClose = { onNudgeClose() },
+            onKeep = { onNudgeKeep() }
         )
         nudgeView = v
         addOverlay(v, full = true)
     }
 
-    /** "Keep scrolling": hide the nudge, ask again after the repeat interval. */
+    /** "Close it — I'm done" on the stop screen (either kind). */
+    fun onNudgeClose() {
+        if (nudgeIsPreview) removeNudge() else exitApp()
+    }
+
+    /** "Keep scrolling" on the stop screen (either kind). */
+    fun onNudgeKeep() {
+        if (nudgeIsPreview) removeNudge() else snooze()
+    }
+
+    /** True while a stop screen has been asked for. A screen that opens when none was asked for (you left
+     *  Instagram a moment after it was requested) closes itself instead of sitting over your home screen. */
+    fun nudgeWanted(): Boolean = nudgeLaunching || nudgeView != null
+
+    /** The full-screen stop screen is now on screen. */
+    fun onNudgeActivityUp() {
+        nudgeLaunching = false
+        handler.removeCallbacks(launchCheck)
+        if (Prefs.nudgeBlocked(this)) Prefs.setNudgeBlocked(this, false)
+        // It opened after all (slowly): drop the fallback overlay, keep the music going.
+        val v = nudgeView
+        if (v != null) {
+            nudgeView = null
+            removeOverlay(v)
+        }
+        // Instagram is covered, so the time on this screen is not time spent scrolling.
+        if (!nudgeIsPreview) pauseClock()
+    }
+
+    /** The stop screen Activity was destroyed. [byUs] is true when this service asked it to close. */
+    fun onNudgeActivityGone(byUs: Boolean) {
+        if (byUs) return
+        // Something else closed it. If you left the app, the "left" event cleans up; wait a moment for it,
+        // and if you are still in Instagram, treat it as "Keep scrolling" so the session is not left
+        // without a pill or a next nudge.
+        MusicPlayer.stop()
+        if (nudgeIsPreview) return
+        nextNudgeAtMs = fgTotalMs() + Prefs.repeatMin(this) * 60_000L
+        handler.removeCallbacks(restoreRunnable)
+        handler.postDelayed(restoreRunnable, 700)
+    }
+
+    /** "Keep scrolling": close the stop screen, ask again after the repeat interval. */
     private fun snooze() {
         nextNudgeAtMs = fgTotalMs() + Prefs.repeatMin(this) * 60_000L
         removeNudge()
-        scheduleNudge()
+        // Give Instagram a moment to come back to the front before the pill is drawn over it.
+        handler.removeCallbacks(restoreRunnable)
+        handler.postDelayed(restoreRunnable, 250)
     }
 
     /** "Never mind" on the gate screen. */
@@ -372,9 +487,12 @@ class PauseService : AccessibilityService() {
     /** "Close it" on the nudge, or "Done" on the pill. */
     private fun exitApp() {
         Prefs.addExit(this)
+        // Ask for Home first and keep the stop screen up a moment longer, so Instagram never shows (and
+        // never starts playing) in the gap between the stop screen closing and the home screen arriving.
+        goHome()
+        removeNudge(finishDelayMs = 600)
         onLeave() // banks the time spent
         endSession()
-        goHome()
     }
 
     private fun goHome() {
@@ -390,12 +508,13 @@ class PauseService : AccessibilityService() {
         nextNudgeAtMs = 0L
         handler.removeCallbacks(nudgeRunnable)
         handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(restoreRunnable)
         removeGate()
         removePill()
         removeNudge()
     }
 
-    /** Called from the app's "Preview the nudge" button. */
+    /** Called from the app's "Preview the stop screen" button. Uses the same launch path as the real one. */
     fun previewNudge() {
         handler.post { showNudge(true) }
     }
@@ -405,13 +524,56 @@ class PauseService : AccessibilityService() {
     private fun showPill() {
         if (pillView != null) return
         val maxLabel = (resources.displayMetrics.widthPixels * 0.46f).toInt()
-        val v = PillView(this, maxLabel) { exitApp() }
+        val v = PillView(
+            this, maxLabel,
+            onDone = { exitApp() },
+            onDragStart = { pillDragStart() },
+            onDragBy = { dx, dy -> pillDragBy(dx, dy) },
+            onDragEnd = { pillDragEnd() }
+        )
         pillView = v
         v.setInfo(sessionTask ?: "", fgTotalMs())
-        addOverlay(v, full = false)
+        pillLp = addOverlay(v, full = false, x = Prefs.pillX(this), y = Prefs.pillY(this))
+        // A longer task makes a wider pill than the one the position was saved with: pull it back on screen.
+        v.post { pillMove(pillLp?.x ?: 0, pillLp?.y ?: 0) }
     }
 
-    private fun addOverlay(v: View, full: Boolean, ime: Boolean = false) {
+    // ---- dragging the pill --------------------------------------------------------------------
+
+    private fun pillDragStart() {
+        val lp = pillLp ?: return
+        dragStartX = lp.x
+        dragStartY = lp.y
+    }
+
+    private fun pillDragBy(dx: Int, dy: Int) {
+        pillMove(dragStartX + dx, dragStartY + dy)
+    }
+
+    private fun pillDragEnd() {
+        val lp = pillLp ?: return
+        Prefs.setPill(this, lp.x, lp.y)
+    }
+
+    /** Puts the pill at x (from the screen's centre) and y (from the top), kept fully on screen. */
+    private fun pillMove(x: Int, y: Int) {
+        val lp = pillLp ?: return
+        val v = pillView ?: return
+        val m = resources.displayMetrics
+        val edge = Ui.dp(this, 8)
+        val maxX = ((m.widthPixels - v.width) / 2 - edge).coerceAtLeast(0)
+        val maxY = (m.heightPixels - v.height - edge).coerceAtLeast(0)
+        lp.x = x.coerceIn(-maxX, maxX)
+        lp.y = y.coerceIn(0, maxY)
+        try {
+            wm.updateViewLayout(v, lp)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun addOverlay(
+        v: View, full: Boolean, ime: Boolean = false, x: Int = 0, y: Int = -1
+    ): WindowManager.LayoutParams {
         val base = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val flags = if (full) {
@@ -429,7 +591,8 @@ class PauseService : AccessibilityService() {
         )
         if (!full) {
             lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.y = statusBarHeight() + Ui.dp(this, 6)
+            lp.x = x
+            lp.y = if (y >= 0) y else statusBarHeight() + Ui.dp(this, 6)
         }
         if (ime) {
             lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
@@ -442,6 +605,7 @@ class PauseService : AccessibilityService() {
             wm.addView(v, lp)
         } catch (e: Exception) {
         }
+        return lp
     }
 
     private fun removeOverlay(v: View?) {
@@ -461,14 +625,38 @@ class PauseService : AccessibilityService() {
     private fun removePill() {
         val v = pillView
         pillView = null
+        pillLp = null
         removeOverlay(v)
     }
 
-    private fun removeNudge() {
+    /**
+     * Closes the stop screen, whichever kind is up (Activity, fallback overlay, or still launching), and
+     * stops the music. [finishDelayMs] keeps the Activity up a little longer (used when going Home).
+     */
+    private fun removeNudge(finishDelayMs: Long = 0L) {
+        var had = false
+        if (nudgeLaunching) {
+            nudgeLaunching = false
+            had = true
+        }
+        handler.removeCallbacks(launchCheck)
+
         val v = nudgeView
         nudgeView = null
         if (v != null) {
             removeOverlay(v)
+            had = true
+        }
+
+        val a = NudgeActivity.current
+        if (a != null && !a.closing) {
+            a.closing = true
+            if (finishDelayMs > 0L) handler.postDelayed({ a.dismiss() }, finishDelayMs) else a.dismiss()
+            had = true
+        }
+
+        if (had) {
+            ignoreOwnUntil = SystemClock.elapsedRealtime() + 1500
             MusicPlayer.stop()
         }
     }
@@ -478,3 +666,6 @@ class PauseService : AccessibilityService() {
         return if (id > 0) resources.getDimensionPixelSize(id) else Ui.dp(this, 28)
     }
 }
+
+/** What the stop screen shows. Kept so the overlay fallback can show the same thing. */
+private class NudgeArgs(val task: String, val quote: String, val spent: Long, val hold: Int)

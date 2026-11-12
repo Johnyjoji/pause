@@ -45,8 +45,10 @@ object KeepAlive {
     }
 
     fun autostartTip(): String = when (brand()) {
-        "xiaomi" -> "Turn on Autostart for Pause and keep Battery saver on No restrictions. If the button opens " +
-            "the wrong page: Settings → Apps → Manage apps → Pause."
+        "xiaomi" -> "Turn on Autostart for Pause and keep Battery saver on No restrictions. Also open Other " +
+            "permissions and allow “Display pop-up windows while running in the background”, or the " +
+            "stop screen cannot open over Instagram. If the button opens the wrong page: Settings → " +
+            "Apps → Manage apps → Pause."
         "oneplus" -> "Allow Auto-launch for Pause, and set Settings → Battery → Battery optimisation " +
             "→ Pause → Don't optimise."
         "oppo" -> "Allow auto-launch and background activity: Settings → Battery → App battery " +

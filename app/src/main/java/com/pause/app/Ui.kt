@@ -12,8 +12,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The look: a printed newspaper. Newsprint paper, one ink, one red, hairline and thick rules, square
- * corners, serif type with condensed small caps for labels. No gradients, no rounded cards.
+ * The look: quiet print. Newsprint paper, one ink, serif type, hairlines for rules. Red appears only
+ * when something needs your attention. No boxes of colour, no gradients, no decoration.
  */
 object Ui {
     val PAPER = Color.parseColor("#F3EEE2")
@@ -22,6 +22,7 @@ object Ui {
     val INK_SOFT = Color.parseColor("#55524A")
     val HAIR = Color.parseColor("#B7AF9C")
     val RED = Color.parseColor("#B3261E")
+    val HINT = Color.parseColor("#8C8576")
 
     // The stop-scrolling screen is printed in reverse: paper on ink.
     val NIGHT = Color.parseColor("#141414")
@@ -52,6 +53,15 @@ object Ui {
         return g
     }
 
+    /** A solid rounded shape (the timer pill). */
+    fun round(c: Context, fill: Int, radiusDp: Int): GradientDrawable {
+        val g = GradientDrawable()
+        g.setShape(GradientDrawable.RECTANGLE)
+        g.setColor(fill)
+        g.cornerRadius = dp(c, radiusDp).toFloat()
+        return g
+    }
+
     /** A thin circle outline (used for the breathing ring). */
     fun ring(c: Context, color: Int, widthDp: Float): GradientDrawable {
         val g = GradientDrawable()
@@ -78,7 +88,7 @@ object Ui {
     }
 
     /**
-     * A square, ruled button. Filled = [ink] block with [paper] text; otherwise an outline.
+     * A plain square button. Filled = solid [ink] block with [paper] text; otherwise a hairline outline.
      * Pass ink = PAPER and paper = INK for the reversed (dark screen) version.
      */
     fun button(
@@ -89,10 +99,9 @@ object Ui {
         paper: Int = PAPER,
         onClick: () -> Unit
     ): TextView {
-        val b = text(c, label.uppercase(), 14f, if (filled) paper else ink, LABEL)
-        b.letterSpacing = 0.1f
+        val b = text(c, label, 16f, if (filled) paper else ink, SERIF_BOLD)
         b.gravity = Gravity.CENTER
-        b.background = box(c, if (filled) ink else Color.TRANSPARENT, ink, 2f)
+        b.background = if (filled) box(c, ink) else box(c, Color.TRANSPARENT, ink, 1f)
         b.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
         b.isClickable = true
         b.setOnClickListener { onClick() }
@@ -106,23 +115,22 @@ object Ui {
         return b
     }
 
-    /** A small ON / OFF stamp. Tap to flip. */
+    /** A small On / Off switch. Tap to flip. */
     fun toggle(c: Context, on: Boolean, onChange: (Boolean) -> Unit): TextView {
         val t = TextView(c)
         var state = on
 
         fun paint() {
-            t.text = if (state) "ON" else "OFF"
-            t.setTextColor(if (state) PAPER else INK)
-            t.background = box(c, if (state) INK else Color.TRANSPARENT, INK, 1.5f)
+            t.text = if (state) "On" else "Off"
+            t.setTextColor(if (state) PAPER else INK_SOFT)
+            t.background = if (state) box(c, INK) else box(c, Color.TRANSPARENT, HAIR, 1f)
         }
 
-        t.typeface = LABEL
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        t.letterSpacing = 0.1f
+        t.typeface = SERIF_BOLD
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         t.gravity = Gravity.CENTER
         t.minWidth = dp(c, 52)
-        t.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7))
+        t.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), dp(c, 6))
         paint()
         t.setOnClickListener {
             state = !state
@@ -130,6 +138,12 @@ object Ui {
             onChange(state)
         }
         return t
+    }
+
+    /** 83000 -> "1:23" */
+    fun clock(ms: Long): String {
+        val s = (ms + 500) / 1000
+        return "%d:%02d".format(s / 60, s % 60)
     }
 
     fun spentLabel(ms: Long): String {

@@ -43,6 +43,24 @@
             </intent-filter>
         </activity>
 
+        <!-- Pick which parts of one song to play. -->
+        <activity
+            android:name=".SongPartsActivity"
+            android:exported="false" />
+
+        <!-- The stop screen. It is an opaque screen in its own task, so Instagram is covered, stops and
+             pauses its reel. It never shows in Recents and closes itself as soon as you leave it. -->
+        <activity
+            android:name=".NudgeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale"
+            android:theme="@style/NudgeTheme" />
+
         <service
             android:name=".PauseService"
             android:exported="true"
