@@ -11,8 +11,19 @@ android {
         applicationId = "com.pause.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // A fixed (non-secret) debug key, so every build you download installs over the previous one
+    // instead of failing with "App not installed". Only used for these sideloaded debug builds.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     // The built-in calm loop is read straight from the APK, so keep it uncompressed.

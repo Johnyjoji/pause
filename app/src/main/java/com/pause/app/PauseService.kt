@@ -67,6 +67,12 @@ class PauseService : AccessibilityService() {
     private var suppressUntil = 0L // ignore stale "app opened" events right after we send you Home
     private var imePkgs: Set<String> = emptySet()
 
+    // Apps you can actually open (launcher icon) plus home screens. Anything else that takes a window,
+    // such as the volume panel, the shade, a pop-up or an edge panel, is drawn over the app and does
+    // not mean you left it.
+    private var realApps: Set<String> = emptySet()
+    private val notApps = HashSet<String>()
+
     // The current "I'm here to ..." session
     private var sessionActive = false
     private var sessionTask: String? = null
@@ -110,8 +116,10 @@ class PauseService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        Prefs.setGuardSeen(this, true)
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         refreshIme()
+        refreshRealApps()
         if (!receiverRegistered) {
             val f = IntentFilter()
             f.addAction(Intent.ACTION_SCREEN_OFF)
@@ -129,6 +137,8 @@ class PauseService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        // Only runs when the guard is switched off properly, not when the process is killed.
+        Prefs.setGuardWasOn(this, false)
         cleanup()
         return super.onUnbind(intent)
     }
@@ -164,21 +174,53 @@ class PauseService : AccessibilityService() {
         if (isTransient(pkg)) return
 
         sleepPendingPkg = null
-        if (Prefs.guarded(this).contains(pkg)) onEnter(pkg) else onLeave()
+        if (Prefs.guarded(this).contains(pkg)) {
+            onEnter(pkg)
+        } else {
+            if (inTarget) Prefs.setLastLeft(this, pkg) // shown in the app, to spot wrong guesses
+            onLeave()
+        }
     }
 
     private fun overlaysShowing(): Boolean = gateView != null || pillView != null || nudgeView != null
 
     private fun isTransient(pkg: String): Boolean {
+        if (pkg == packageName) return false
         if (pkg in TRANSIENT_PKGS) return true
         if (pkg in imePkgs) return true
         val l = pkg.lowercase()
-        if (l.contains("inputmethod") || l.contains("keyboard")) return true
+        if (l.contains("inputmethod") || l.contains("keyboard") || l.contains("systemui")) return true
         // While our screens are up, make sure an unknown package isn't just the on-screen keyboard.
-        if (overlaysShowing() && pkg != packageName) {
+        if (overlaysShowing()) {
             refreshIme()
-            return pkg in imePkgs
+            if (pkg in imePkgs) return true
         }
+        // Only a real app or the home screen counts as leaving. The volume panel (a separate window on
+        // many phones), pop-ups and edge panels are not launchable apps, so they are ignored. If the
+        // list of apps could not be read at all, fall back to the rules above.
+        if (realApps.isNotEmpty() && !isRealApp(pkg)) return true
+        return false
+    }
+
+    private fun refreshRealApps() {
+        try {
+            val out = HashSet<String>()
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            for (r in packageManager.queryIntentActivities(launcher, 0)) out.add(r.activityInfo.packageName)
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            for (r in packageManager.queryIntentActivities(home, 0)) out.add(r.activityInfo.packageName)
+            realApps = out
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun isRealApp(pkg: String): Boolean {
+        if (pkg in realApps) return true
+        if (pkg in notApps) return false
+        // Not seen before: it may be an app installed since the last scan, so look once more.
+        refreshRealApps()
+        if (pkg in realApps) return true
+        notApps.add(pkg)
         return false
     }
 
@@ -262,7 +304,7 @@ class PauseService : AccessibilityService() {
         if (gateView != null) return
         val chips = (Prefs.recentTasks(this) + DEFAULT_TASKS).distinctBy { it.lowercase() }.take(6)
         val v = GateView(
-            this, app, Prefs.randomQuote(this), chips,
+            this, app, Prefs.randomQuote(this).text, chips,
             onStart = { task -> startSession(task) },
             onBack = { cancelGate() }
         )
@@ -298,12 +340,14 @@ class PauseService : AccessibilityService() {
 
     private fun showNudge(preview: Boolean) {
         if (nudgeView != null) return
-        MusicPlayer.start(this)
+        // The quote decides the song: each quote can have its own, or shuffle from your library.
+        val quote = Prefs.randomQuote(this)
+        MusicPlayer.start(this, Prefs.songUriFor(this, quote))
         val task = if (preview) "Find a movie to watch" else (sessionTask ?: "something that matters")
         val spent = if (preview) 4 * 60_000L else fgTotalMs()
         val hold = if (Prefs.hardMode(this)) (if (preview) 3 else 8) else 0
         val v = NudgeView(
-            this, task, Prefs.randomQuote(this), spent, hold,
+            this, task, quote.text, spent, hold,
             onClose = { if (preview) removeNudge() else exitApp() },
             onKeep = { if (preview) removeNudge() else snooze() }
         )

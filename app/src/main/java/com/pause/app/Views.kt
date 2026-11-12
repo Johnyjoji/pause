@@ -1,11 +1,8 @@
 package com.pause.app
 
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
@@ -23,7 +20,28 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Full-screen "what are you here for?" screen shown the moment a guarded app opens. */
+private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+
+/** A pull-quote: a vertical rule down the left, italic serif text beside it. */
+private fun pullQuote(c: Context, quote: String, sp: Float, textColor: Int, ruleColor: Int): LinearLayout {
+    val row = LinearLayout(c)
+    row.orientation = LinearLayout.HORIZONTAL
+    val bar = View(c)
+    bar.setBackgroundColor(ruleColor)
+    row.addView(bar, LinearLayout.LayoutParams(Ui.dp(c, 3), MATCH))
+    val q = Ui.text(c, "“$quote”", sp, textColor, Ui.SERIF_ITALIC)
+    q.setLineSpacing(0f, 1.12f)
+    q.setPadding(Ui.dp(c, 12), 0, 0, 0)
+    row.addView(q, LinearLayout.LayoutParams(0, WRAP, 1f))
+    return row
+}
+
+/**
+ * Full-screen "what are you here for?" front page, shown the moment a guarded app opens.
+ * Everything that matters (headline, your quote, the box, Start) sits in the top half so the
+ * on-screen keyboard never covers it, and "Never mind" lives in the top bar for the same reason.
+ */
 class GateView(
     context: Context,
     appLabel: String,
@@ -36,26 +54,40 @@ class GateView(
     private val input = EditText(context)
 
     init {
-        background = Ui.bg()
+        setBackgroundColor(Ui.PAPER)
         val d = { v: Int -> Ui.dp(context, v) }
 
         val col = LinearLayout(context)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(d(28), d(92), d(28), d(24))
+        col.setPadding(d(22), Ui.statusBarHeight(context) + d(10), d(22), d(24))
 
-        col.addTo(
-            Ui.text(context, "BEFORE YOU OPEN ${appLabel.uppercase()}", 12f, Ui.ACCENT, Ui.MEDIUM)
-                .apply { letterSpacing = 0.16f }
-        )
-        col.addTo(Ui.text(context, "What are you here for?", 32f, Ui.TEXT, Ui.SERIF), 10)
-        col.addTo(Ui.text(context, "Name one thing. Do it. Then leave.", 15f, Ui.MUTED), 8)
+        // top bar: paper name on the left, the way out on the right
+        val bar = LinearLayout(context)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.addView(Ui.text(context, "The Pause", 18f, Ui.INK, Ui.SERIF_BOLD_ITALIC), LinearLayout.LayoutParams(0, WRAP, 1f))
+        val never = Ui.label(context, "Never mind  ✕", Ui.RED, 11.5f)
+        never.setPadding(d(12), d(10), 0, d(10))
+        never.setOnClickListener { onBack() }
+        bar.addView(never)
+        col.addTo(bar)
+        col.doubleRule(4)
+
+        col.addTo(Ui.label(context, "Before you open $appLabel", Ui.RED, 11.5f), 16)
+        val head = Ui.text(context, "What are you here for?", 34f, Ui.INK, Ui.SERIF_BOLD)
+        head.setLineSpacing(0f, 0.95f)
+        col.addTo(head, 4)
+
+        // your quote, above the box
+        col.addTo(pullQuote(context, quote, 17f, Ui.INK, Ui.INK), 14)
 
         input.hint = "e.g. find a movie to watch"
-        input.setHintTextColor(Color.parseColor("#80A99BC9"))
-        input.setTextColor(Ui.TEXT)
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        input.background = Ui.rounded(context, Color.parseColor("#2AFFFFFF"), 18f, Color.parseColor("#44FFB48A"), 1)
-        input.setPadding(d(18), d(16), d(18), d(16))
+        input.setHintTextColor(Color.parseColor("#8C8576"))
+        input.setTextColor(Ui.INK)
+        input.typeface = Ui.SERIF
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        input.background = Ui.box(context, Ui.PAPER_SHADE, Ui.INK, 2f)
+        input.setPadding(d(14), d(14), d(14), d(14))
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         input.imeOptions = EditorInfo.IME_ACTION_DONE
         input.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -67,23 +99,20 @@ class GateView(
                 false
             }
         }
-        col.addTo(input, 22)
+        col.addTo(input, 16)
 
         if (chips.isNotEmpty()) {
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             for (t in chips) {
-                val chip = Ui.text(context, t, 13.5f, Ui.TEXT)
-                chip.background = Ui.rounded(context, Color.TRANSPARENT, 18f, Color.parseColor("#55FFFFFF"), 1)
-                chip.setPadding(d(14), d(8), d(14), d(8))
+                val chip = Ui.text(context, t, 14f, Ui.INK, Ui.SERIF_ITALIC)
+                chip.background = Ui.box(context, Color.TRANSPARENT, Ui.INK, 1f)
+                chip.setPadding(d(12), d(8), d(12), d(8))
                 chip.setOnClickListener {
                     input.setText(t)
                     input.setSelection(t.length)
                 }
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
+                val lp = LinearLayout.LayoutParams(WRAP, WRAP)
                 lp.rightMargin = d(8)
                 row.addView(chip, lp)
             }
@@ -91,36 +120,17 @@ class GateView(
             hs.isHorizontalScrollBarEnabled = false
             hs.overScrollMode = View.OVER_SCROLL_NEVER
             hs.addView(row)
-            col.addTo(hs, 14)
+            col.addTo(hs, 12)
         }
 
-        col.addTo(Ui.button(context, "Start — I'll be quick", true) { submit() }, 22)
-
-        // flexible spacer pushes the quote + escape hatch to the bottom on tall screens
-        col.addTo(View(context), 0, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-
-        val q = Ui.text(context, "“$quote”", 16f, Ui.TEXT, Ui.SERIF_ITALIC)
-        q.gravity = Gravity.CENTER
-        q.setLineSpacing(0f, 1.15f)
-        q.alpha = 0.85f
-        col.addTo(q, 28)
-
-        val never = Ui.text(context, "Never mind, take me back", 14f, Ui.MUTED)
-        never.gravity = Gravity.CENTER
-        never.paintFlags = never.paintFlags or Paint.UNDERLINE_TEXT_FLAG
-        never.setPadding(d(16), d(16), d(16), d(8))
-        never.setOnClickListener { onBack() }
-        col.addTo(never, 10)
+        col.addTo(Ui.button(context, "Start — I'll be quick", true) { submit() }, 16)
 
         val scroll = ScrollView(context)
         scroll.isFillViewport = true
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.isVerticalScrollBarEnabled = false
         scroll.addView(col)
-        addView(
-            scroll,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
     private fun submit() {
@@ -129,7 +139,7 @@ class GateView(
             ObjectAnimator.ofFloat(input, View.TRANSLATION_X, 0f, 14f, -14f, 10f, -10f, 0f)
                 .setDuration(350)
                 .start()
-            input.setHintTextColor(Ui.ACCENT2)
+            input.setHintTextColor(Ui.RED)
             return
         }
         onStart(t)
@@ -153,15 +163,15 @@ class GateView(
     }
 }
 
-/** Small floating capsule at the top of the guarded app: your task, a timer, and a Done button. */
+/** Small ruled strip at the top of the guarded app: your task, a timer, and a Done stamp. */
 class PillView(
     context: Context,
     maxLabelPx: Int,
     private val onDone: () -> Unit
 ) : LinearLayout(context) {
 
-    private val label = Ui.text(context, "", 13f, Ui.TEXT, Ui.MEDIUM)
-    private val time = Ui.text(context, "0:00", 13f, Ui.ACCENT, Ui.MEDIUM)
+    private val label = Ui.text(context, "", 13.5f, Ui.INK, Ui.SERIF_ITALIC)
+    private val time = Ui.label(context, "0:00", Ui.INK, 13f)
 
     init {
         label.maxLines = 1
@@ -170,33 +180,41 @@ class PillView(
 
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = Ui.rounded(context, Color.parseColor("#EB140B2B"), 22f, Color.parseColor("#66FFB48A"), 1)
-        setPadding(Ui.dp(context, 14), Ui.dp(context, 6), Ui.dp(context, 6), Ui.dp(context, 6))
+        background = Ui.box(context, Ui.PAPER, Ui.INK, 1.5f)
+        setPadding(Ui.dp(context, 12), 0, 0, 0)
 
-        val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
-        addView(label, LinearLayout.LayoutParams(wrap, wrap))
+        val v8 = Ui.dp(context, 8)
+        label.setPadding(0, v8, 0, v8)
+        addView(label, LinearLayout.LayoutParams(WRAP, WRAP))
 
-        val timeLp = LinearLayout.LayoutParams(wrap, wrap)
-        timeLp.leftMargin = Ui.dp(context, 10)
-        timeLp.rightMargin = Ui.dp(context, 10)
-        addView(time, timeLp)
+        val rule = View(context)
+        rule.setBackgroundColor(Ui.HAIR)
+        val ruleLp = LinearLayout.LayoutParams(Ui.px(context, 1f), Ui.dp(context, 16))
+        ruleLp.leftMargin = Ui.dp(context, 10)
+        ruleLp.rightMargin = Ui.dp(context, 10)
+        addView(rule, ruleLp)
 
-        val done = Ui.text(context, "Done", 12.5f, Ui.ON_ACCENT, Ui.MEDIUM)
+        time.setPadding(0, v8, 0, v8)
+        addView(time, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        val done = Ui.label(context, "Done", Ui.PAPER, 12f)
         done.gravity = Gravity.CENTER
-        done.background = Ui.accentFill(context, 16f)
-        done.setPadding(Ui.dp(context, 12), Ui.dp(context, 6), Ui.dp(context, 12), Ui.dp(context, 6))
+        done.setBackgroundColor(Ui.INK)
+        done.setPadding(Ui.dp(context, 14), 0, Ui.dp(context, 14), 0)
         done.setOnClickListener { onDone() }
-        addView(done, LinearLayout.LayoutParams(wrap, wrap))
+        val doneLp = LinearLayout.LayoutParams(WRAP, MATCH)
+        doneLp.leftMargin = Ui.dp(context, 12)
+        addView(done, doneLp)
     }
 
     fun setInfo(task: String, ms: Long) {
-        label.text = "🎯 $task"
+        label.text = task
         val s = ms / 1000
         time.text = "%d:%02d".format(s / 60, s % 60)
     }
 }
 
-/** Full-screen "time to stop" screen: your task, a breathing orb, one of your quotes, and the exit. */
+/** Full-screen "stop press" page, printed in reverse: your task as the headline, your quote, the exit. */
 class NudgeView(
     context: Context,
     task: String,
@@ -207,7 +225,7 @@ class NudgeView(
     private val onKeep: () -> Unit
 ) : FrameLayout(context) {
 
-    private val orb = View(context)
+    private val ring = View(context)
     private var breathe: ObjectAnimator? = null
     private var holdLeft = holdSeconds
     private val keepBtn: TextView
@@ -221,79 +239,73 @@ class NudgeView(
     }
 
     init {
-        background = Ui.nudgeBg()
+        setBackgroundColor(Ui.NIGHT)
         val d = { v: Int -> Ui.dp(context, v) }
 
         val col = LinearLayout(context)
         col.orientation = LinearLayout.VERTICAL
-        col.gravity = Gravity.CENTER_HORIZONTAL
-        col.setPadding(d(28), d(64), d(28), d(28))
+        col.setPadding(d(24), Ui.statusBarHeight(context) + d(10), d(24), d(40))
 
-        val eyebrow = Ui.text(
-            context, "TIME CHECK · ${Ui.spentLabel(spentMs).uppercase()} IN", 12f, Ui.ACCENT, Ui.MEDIUM
-        )
-        eyebrow.letterSpacing = 0.16f
-        eyebrow.gravity = Gravity.CENTER
-        col.addTo(eyebrow)
+        val bar = LinearLayout(context)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.addView(Ui.text(context, "The Pause", 18f, Ui.PAPER, Ui.SERIF_BOLD_ITALIC), LinearLayout.LayoutParams(0, WRAP, 1f))
+        bar.addView(Ui.label(context, "Extra edition", Ui.NIGHT_SOFT, 11f))
+        col.addTo(bar)
+        col.doubleRule(8, Ui.PAPER)
 
-        col.addTo(View(context), 0, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        val banner = Ui.label(context, "Stop press · ${Ui.spentLabel(spentMs)} in", Color.WHITE, 12.5f)
+        banner.gravity = Gravity.CENTER
+        banner.setBackgroundColor(Ui.RED)
+        banner.setPadding(d(8), d(9), d(8), d(9))
+        col.addTo(banner, 14)
 
-        val lead = Ui.text(context, "you came here to", 15f, Ui.MUTED)
-        lead.gravity = Gravity.CENTER
-        col.addTo(lead)
+        col.addTo(View(context), 0, MATCH, 0, 1f)
 
-        val taskView = Ui.text(context, task, 30f, Ui.TEXT, Ui.SERIF)
-        taskView.gravity = Gravity.CENTER
-        taskView.maxLines = 4
-        taskView.ellipsize = TextUtils.TruncateAt.END
-        taskView.setLineSpacing(0f, 1.1f)
-        col.addTo(taskView, 10)
+        col.addTo(Ui.text(context, "You came here to…", 17f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC))
+        val headline = Ui.text(context, task, 36f, Ui.PAPER, Ui.SERIF_BOLD)
+        headline.maxLines = 4
+        headline.ellipsize = TextUtils.TruncateAt.END
+        headline.setLineSpacing(0f, 0.95f)
+        col.addTo(headline, 6)
+        col.rule(1f, 18, Ui.NIGHT_HAIR)
 
-        val glow = GradientDrawable()
-        glow.setShape(GradientDrawable.OVAL)
-        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT)
-        glow.setGradientRadius(Ui.dpf(context, 80f))
-        glow.setColors(
-            intArrayOf(Color.parseColor("#FFD9B8"), Color.parseColor("#55FF8FA3"), Color.TRANSPARENT)
-        )
-        orb.background = glow
+        val ringBox = FrameLayout(context)
+        ring.background = Ui.ring(context, Ui.PAPER, 2f)
+        ringBox.addView(ring, FrameLayout.LayoutParams(MATCH, MATCH))
+        val breatheLabel = Ui.label(context, "Breathe", Ui.PAPER, 12f)
+        ringBox.addView(breatheLabel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        val ringLp = LinearLayout.LayoutParams(d(104), d(104))
+        ringLp.topMargin = d(22)
+        ringLp.gravity = Gravity.CENTER_HORIZONTAL
+        col.addView(ringBox, ringLp)
 
-        val orbBox = FrameLayout(context)
-        orbBox.addView(orb, FrameLayout.LayoutParams(d(160), d(160), Gravity.CENTER))
-        val breatheLabel = Ui.text(context, "breathe", 13f, Ui.ON_ACCENT, Ui.MEDIUM)
-        orbBox.addView(
-            breatheLabel,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
-            )
-        )
-        col.addTo(orbBox, 26, d(160), d(160))
+        col.addTo(pullQuote(context, quote, 21f, Ui.PAPER, Ui.RED), 24)
 
-        val quoteView = Ui.text(context, "“$quote”", 20f, Ui.TEXT, Ui.SERIF_ITALIC)
-        quoteView.gravity = Gravity.CENTER
-        quoteView.setLineSpacing(0f, 1.2f)
-        col.addTo(quoteView, 26)
+        col.addTo(View(context), 0, MATCH, 0, 1f)
 
-        col.addTo(View(context), 0, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-
-        col.addTo(Ui.button(context, "Close it — I'm done", true) { onClose() })
-        keepBtn = Ui.button(context, "Keep scrolling", false) { if (holdLeft <= 0) onKeep() }
+        col.addTo(Ui.button(context, "Close it — I'm done", true, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose() }, 20)
+        keepBtn = Ui.button(context, "Keep scrolling", false, ink = Ui.PAPER, paper = Ui.NIGHT) {
+            if (holdLeft <= 0) onKeep()
+        }
         col.addTo(keepBtn, 12)
         updateKeep()
 
-        addView(
-            col,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        val scroll = ScrollView(context)
+        scroll.isFillViewport = true
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.addView(col)
+        addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
     private fun updateKeep() {
         if (holdLeft > 0) {
-            keepBtn.text = "Keep scrolling ($holdLeft)"
-            keepBtn.setTextColor(Color.parseColor("#66F6EEFF"))
+            keepBtn.text = "KEEP SCROLLING ($holdLeft)"
+            keepBtn.setTextColor(Color.parseColor("#66F3EEE2"))
         } else {
-            keepBtn.text = "Keep scrolling"
-            keepBtn.setTextColor(Ui.TEXT)
+            keepBtn.text = "KEEP SCROLLING"
+            keepBtn.setTextColor(Ui.PAPER)
         }
     }
 
@@ -302,23 +314,27 @@ class NudgeView(
         alpha = 0f
         animate().alpha(1f).setDuration(280).start()
 
-        val anim = ObjectAnimator.ofPropertyValuesHolder(
-            orb,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.82f, 1.08f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.82f, 1.08f)
-        )
-        anim.duration = 4000
-        anim.repeatCount = ObjectAnimator.INFINITE
-        anim.repeatMode = ObjectAnimator.REVERSE
-        anim.interpolator = AccelerateDecelerateInterpolator()
+        val anim = ObjectAnimator.ofFloat(ring, View.SCALE_X, 0.8f, 1.0f)
+        val animY = ObjectAnimator.ofFloat(ring, View.SCALE_Y, 0.8f, 1.0f)
+        for (a in listOf(anim, animY)) {
+            a.duration = 4000
+            a.repeatCount = ObjectAnimator.INFINITE
+            a.repeatMode = ObjectAnimator.REVERSE
+            a.interpolator = AccelerateDecelerateInterpolator()
+        }
         anim.start()
+        animY.start()
         breathe = anim
+        breatheY = animY
 
         if (holdSeconds > 0) postDelayed(tick, 1000)
     }
 
+    private var breatheY: ObjectAnimator? = null
+
     override fun onDetachedFromWindow() {
         breathe?.cancel()
+        breatheY?.cancel()
         removeCallbacks(tick)
         super.onDetachedFromWindow()
     }

@@ -28,13 +28,27 @@ Prefer Android Studio? Open the `Pause` folder, wait for Gradle sync, then
    installed outside the Play Store.
 4. Tap **Preview the stop-scrolling screen** to see it, then open Instagram.
 
-**Xiaomi / Oppo / Vivo / Realme / Samsung:** these phones sometimes stop background services. Lock Pause
-in the recents screen and set its battery mode to *No restrictions* / *Autostart on*.
+## If it only works while the Pause app is open
+
+The guard is an Android Accessibility service, so it doesn't need the Pause app open. On many phones,
+though, the maker's "cleaner" force-stops an app when you swipe it out of Recents or when auto-start is
+off. Do these once (the **Keep Pause running** card in the app opens the right screens for your brand):
+
+1. **Battery:** set Pause to *No restrictions / Unrestricted*.
+2. **Auto-start / background activity:** switch it on for Pause. On Xiaomi / Redmi / POCO this is the one
+   that matters most: Settings → Apps → Manage apps → Pause → Autostart.
+3. **Lock Pause in Recents:** open Recents, long-press the Pause card (menu icon on some phones) and lock it.
+4. **Test:** swipe Pause away, open Instagram. The question screen should still appear.
+
+If Android switches the guard off anyway, the card at the top of the app says so the next time you open it.
+Turn the guard back on there.
 
 ## Customise (all inside the app)
 
 - **Your words** – add or delete quotes. They show on the question screen and the stop screen.
-- **Soft landing music** – pick any song from your phone, or use the built-in calm loop.
+- **Your songs** – add as many songs as you like from your phone (select several at once). Tap the
+  ♪ line under any quote to give it its own song, the built-in calm loop, or "Shuffle my songs".
+  When the stop screen appears, a quote is picked and its song plays with it.
 - **Timing** – first nudge after N min, repeat every N min, how long you can leave and return to
   the same task, and an optional 8-second wait before "Keep scrolling".
 - **Guarded apps** – Instagram by default; YouTube, Facebook, Snapchat, X and Reddit are optional.

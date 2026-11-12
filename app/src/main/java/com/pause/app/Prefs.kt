@@ -3,13 +3,24 @@ package com.pause.app
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+
+/** A line you want to read when it's time to stop. [song] is null (shuffle), Prefs.SONG_BUILTIN, or a Song id. */
+data class Quote(val text: String, val song: String? = null)
+
+/** A song from your phone. [uri] is kept readable with a persistable permission. */
+data class Song(val id: String, val uri: String, val name: String)
 
 /** All settings + tiny daily stats. Plain SharedPreferences, read on demand (no listeners, no polling). */
 object Prefs {
     const val INSTAGRAM = "com.instagram.android"
+
+    /** Quote.song value meaning "the built-in calm loop". */
+    const val SONG_BUILTIN = "builtin"
 
     /** Apps Pause can guard: package name to label. Instagram is on by default. */
     val APPS: List<Pair<String, String>> = listOf(
@@ -22,7 +33,7 @@ object Prefs {
         "com.reddit.frontpage" to "Reddit"
     )
 
-    val DEFAULT_QUOTES: List<String> = listOf(
+    val DEFAULT_QUOTES: List<Quote> = listOf(
         "Your future self is watching. Make them proud.",
         "You came here for one thing. Do it, then leave.",
         "Every scroll is a tiny vote against the life you want.",
@@ -35,10 +46,15 @@ object Prefs {
         "Boredom is the doorway to your best ideas.",
         "Done is better than distracted.",
         "Discipline is choosing what you want most over what you want now."
-    )
+    ).map { Quote(it) }
 
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences("pause_prefs", Context.MODE_PRIVATE)
+
+    // ---- remembers that the guard has been switched on at least once -----------------------------
+    // Lets the app say "Android switched the guard off" instead of the first-time "needs permission".
+    fun guardSeen(c: Context): Boolean = sp(c).getBoolean("guard_seen", false)
+    fun setGuardSeen(c: Context, v: Boolean) = sp(c).edit().putBoolean("guard_seen", v).apply()
 
     // ---- guarded apps -------------------------------------------------------------------------
     fun guarded(c: Context): Set<String> =
@@ -48,22 +64,133 @@ object Prefs {
         sp(c).edit().putStringSet("guarded", HashSet(s)).apply()
     }
 
+    // ---- guard health -------------------------------------------------------------------------
+    /** True while the accessibility service is connected; cleared when you switch it off yourself. If it is
+     *  true but the guard shows as off, the phone's task cleaner killed it. */
+    fun guardWasOn(c: Context): Boolean = sp(c).getBoolean("guard_was_on", false)
+    fun setGuardWasOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("guard_was_on", v).apply()
+
+    /** The last window that made Pause think you had left a guarded app. Shown at the bottom of the app so a
+     *  wrong guess (a volume panel, a pop-up) can be spotted and fixed. */
+    fun lastLeft(c: Context): String? = sp(c).getString("last_left", null)
+    fun setLastLeft(c: Context, pkg: String) = sp(c).edit().putString("last_left", pkg).apply()
+
     // ---- quotes -------------------------------------------------------------------------------
-    fun quotes(c: Context): List<String> {
+    fun quotes(c: Context): List<Quote> {
         val raw = sp(c).getString("quotes", null) ?: return DEFAULT_QUOTES
         return try {
             val a = JSONArray(raw)
-            (0 until a.length()).map { a.getString(it) }
+            val out = ArrayList<Quote>()
+            for (i in 0 until a.length()) {
+                val o = a.get(i)
+                if (o is JSONObject) {
+                    val song = if (o.has("s") && !o.isNull("s")) o.getString("s") else null
+                    out.add(Quote(o.getString("t"), song))
+                } else {
+                    // The first version saved quotes as plain strings.
+                    out.add(Quote(o.toString(), null))
+                }
+            }
+            out
         } catch (e: Exception) {
             DEFAULT_QUOTES
         }
     }
 
-    fun setQuotes(c: Context, list: List<String>) {
-        sp(c).edit().putString("quotes", JSONArray(list).toString()).apply()
+    fun setQuotes(c: Context, list: List<Quote>) {
+        val a = JSONArray()
+        for (q in list) {
+            val o = JSONObject()
+            o.put("t", q.text)
+            o.put("s", q.song ?: JSONObject.NULL)
+            a.put(o)
+        }
+        sp(c).edit().putString("quotes", a.toString()).apply()
     }
 
-    fun randomQuote(c: Context): String = quotes(c).ifEmpty { DEFAULT_QUOTES }.random()
+    fun randomQuote(c: Context): Quote = quotes(c).ifEmpty { DEFAULT_QUOTES }.random()
+
+    /** Adds back any starter quotes that are missing. Never removes or changes yours. */
+    fun addStarterQuotes(c: Context) {
+        val have = quotes(c)
+        val texts = have.map { it.text }.toSet()
+        setQuotes(c, have + DEFAULT_QUOTES.filter { it.text !in texts })
+    }
+
+    // ---- songs --------------------------------------------------------------------------------
+    private fun newId(): String = UUID.randomUUID().toString().take(8)
+
+    fun songs(c: Context): List<Song> {
+        val raw = sp(c).getString("songs", null)
+        if (raw == null) {
+            // The first version had a single chosen song. Carry it over once.
+            val old = sp(c).getString("music_uri", null) ?: return emptyList()
+            val s = Song(newId(), old, sp(c).getString("music_name", null) ?: "Your song")
+            saveSongs(c, listOf(s))
+            return listOf(s)
+        }
+        return try {
+            val a = JSONArray(raw)
+            val out = ArrayList<Song>()
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Song(o.getString("id"), o.getString("u"), o.getString("n")))
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveSongs(c: Context, list: List<Song>) {
+        val a = JSONArray()
+        for (s in list) {
+            val o = JSONObject()
+            o.put("id", s.id)
+            o.put("u", s.uri)
+            o.put("n", s.name)
+            a.put(o)
+        }
+        sp(c).edit().putString("songs", a.toString()).apply()
+    }
+
+    /** Returns false if that song was already in the library. */
+    fun addSong(c: Context, uri: String, name: String): Boolean {
+        val l = songs(c)
+        if (l.any { it.uri == uri }) return false
+        saveSongs(c, l + Song(newId(), uri, name))
+        return true
+    }
+
+    fun removeSong(c: Context, id: String) {
+        saveSongs(c, songs(c).filter { it.id != id })
+        // Quotes that used this song go back to shuffle.
+        setQuotes(c, quotes(c).map { if (it.song == id) it.copy(song = null) else it })
+    }
+
+    /** The file to play with this quote, or null for the built-in calm loop. */
+    fun songUriFor(c: Context, q: Quote): String? {
+        if (q.song == SONG_BUILTIN) return null
+        val all = songs(c)
+        if (q.song != null) {
+            val s = all.firstOrNull { it.id == q.song }
+            if (s != null) return s.uri
+        }
+        return if (all.isEmpty()) null else all.random().uri
+    }
+
+    /** What to show next to a quote in settings. */
+    fun songLabel(c: Context, q: Quote): String {
+        if (q.song == SONG_BUILTIN) return "Built-in calm loop"
+        if (q.song != null) {
+            val s = songs(c).firstOrNull { it.id == q.song }
+            if (s != null) return s.name
+        }
+        return "Shuffle my songs"
+    }
+
+    fun musicEnabled(c: Context): Boolean = sp(c).getBoolean("music_on", true)
+    fun setMusicEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean("music_on", v).apply()
 
     // ---- recent tasks -------------------------------------------------------------------------
     fun recentTasks(c: Context): List<String> {
@@ -94,17 +221,6 @@ object Prefs {
 
     fun hardMode(c: Context): Boolean = sp(c).getBoolean("hard_mode", true)
     fun setHardMode(c: Context, v: Boolean) = sp(c).edit().putBoolean("hard_mode", v).apply()
-
-    // ---- music --------------------------------------------------------------------------------
-    fun musicEnabled(c: Context): Boolean = sp(c).getBoolean("music_on", true)
-    fun setMusicEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean("music_on", v).apply()
-
-    fun musicUri(c: Context): String? = sp(c).getString("music_uri", null)
-    fun musicName(c: Context): String? = sp(c).getString("music_name", null)
-
-    fun setMusic(c: Context, uri: String?, name: String?) {
-        sp(c).edit().putString("music_uri", uri).putString("music_name", name).apply()
-    }
 
     // ---- daily stats --------------------------------------------------------------------------
     private fun day(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())

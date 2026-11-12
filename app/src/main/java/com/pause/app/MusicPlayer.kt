@@ -8,7 +8,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 
 /**
- * Plays the nudge music (your chosen song, or the built-in calm loop) and takes audio focus so the
+ * Plays the nudge music (a song you added, or the built-in calm loop) and takes audio focus so the
  * reel underneath pauses. Nothing runs until start() is called and everything is released in stop().
  */
 object MusicPlayer {
@@ -18,7 +18,8 @@ object MusicPlayer {
 
     val isPlaying: Boolean get() = player != null
 
-    fun start(context: Context, playMusic: Boolean = Prefs.musicEnabled(context)) {
+    /** [uri] is a song's address, or null for the built-in calm loop. */
+    fun start(context: Context, uri: String?, playMusic: Boolean = Prefs.musicEnabled(context)) {
         stop()
         val app = context.applicationContext
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -37,7 +38,7 @@ object MusicPlayer {
         am.requestAudioFocus(req)
         focus = req
 
-        if (playMusic) player = build(app, attrs)
+        if (playMusic) player = build(app, attrs, uri)
     }
 
     fun stop() {
@@ -58,13 +59,12 @@ object MusicPlayer {
         if (f != null) audio?.abandonAudioFocusRequest(f)
     }
 
-    private fun build(app: Context, attrs: AudioAttributes): MediaPlayer? {
-        val uri = Prefs.musicUri(app)
+    private fun build(app: Context, attrs: AudioAttributes, uri: String?): MediaPlayer? {
         if (uri != null) {
             val chosen = prepare(attrs) { it.setDataSource(app, Uri.parse(uri)) }
             if (chosen != null) return chosen
         }
-        // Fall back to the built-in loop if nothing was chosen or the chosen file can't be opened.
+        // Built-in loop: used when no song is set, or when the chosen file can't be opened any more.
         return prepare(attrs) {
             val afd = app.resources.openRawResourceFd(R.raw.calm_loop)
             try {

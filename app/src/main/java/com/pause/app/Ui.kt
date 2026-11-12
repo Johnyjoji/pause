@@ -11,79 +11,125 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Colours, fonts and tiny view helpers. Everything is built in code: no layout XML, no libraries. */
+/**
+ * The look: a printed newspaper. Newsprint paper, one ink, one red, hairline and thick rules, square
+ * corners, serif type with condensed small caps for labels. No gradients, no rounded cards.
+ */
 object Ui {
-    val BG_TOP = Color.parseColor("#140B2B")
-    val BG_MID = Color.parseColor("#26113F")
-    val BG_BOT = Color.parseColor("#3A1748")
+    val PAPER = Color.parseColor("#F3EEE2")
+    val PAPER_SHADE = Color.parseColor("#E9E2D0")
+    val INK = Color.parseColor("#151515")
+    val INK_SOFT = Color.parseColor("#55524A")
+    val HAIR = Color.parseColor("#B7AF9C")
+    val RED = Color.parseColor("#B3261E")
 
-    val NUDGE_TOP = Color.parseColor("#1A0B2E")
-    val NUDGE_MID = Color.parseColor("#3B1553")
-    val NUDGE_BOT = Color.parseColor("#6A2350")
-
-    val CARD = Color.parseColor("#B01D1238")
-    val STROKE = Color.parseColor("#26FFFFFF")
-    val TEXT = Color.parseColor("#F6EEFF")
-    val MUTED = Color.parseColor("#A99BC9")
-    val ACCENT = Color.parseColor("#FFB48A")
-    val ACCENT2 = Color.parseColor("#FF7A9A")
-    val ON_ACCENT = Color.parseColor("#2B1236")
-    val GREEN = Color.parseColor("#7CE0A8")
+    // The stop-scrolling screen is printed in reverse: paper on ink.
+    val NIGHT = Color.parseColor("#141414")
+    val NIGHT_SOFT = Color.parseColor("#B9B2A2")
+    val NIGHT_HAIR = Color.parseColor("#4A463E")
 
     val SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
+    val SERIF_BOLD: Typeface = Typeface.create("serif", Typeface.BOLD)
     val SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
-    val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    val SERIF_BOLD_ITALIC: Typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
+    val LABEL: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 
     fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density + 0.5f).toInt()
 
-    fun dpf(c: Context, v: Float): Float = v * c.resources.displayMetrics.density
+    fun px(c: Context, v: Float): Int = (v * c.resources.displayMetrics.density + 0.5f).toInt()
 
-    fun bg(): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG_TOP, BG_MID, BG_BOT))
+    fun statusBarHeight(c: Context): Int {
+        val id = c.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) c.resources.getDimensionPixelSize(id) else dp(c, 28)
+    }
 
-    fun nudgeBg(): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(NUDGE_TOP, NUDGE_MID, NUDGE_BOT))
-
-    fun rounded(c: Context, fill: Int, radiusDp: Float, strokeColor: Int = 0, strokeDp: Int = 0): GradientDrawable {
+    /** A square box with an optional ink outline. */
+    fun box(c: Context, fill: Int, stroke: Int = 0, strokeDp: Float = 0f): GradientDrawable {
         val g = GradientDrawable()
-        g.shape = GradientDrawable.RECTANGLE
+        g.setShape(GradientDrawable.RECTANGLE)
         g.setColor(fill)
-        g.cornerRadius = dpf(c, radiusDp)
-        if (strokeDp > 0) g.setStroke(dp(c, strokeDp), strokeColor)
+        if (strokeDp > 0f) g.setStroke(px(c, strokeDp), stroke)
         return g
     }
 
-    fun accentFill(c: Context, radiusDp: Float): GradientDrawable {
-        val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ACCENT, ACCENT2))
-        g.cornerRadius = dpf(c, radiusDp)
+    /** A thin circle outline (used for the breathing ring). */
+    fun ring(c: Context, color: Int, widthDp: Float): GradientDrawable {
+        val g = GradientDrawable()
+        g.setShape(GradientDrawable.OVAL)
+        g.setColor(Color.TRANSPARENT)
+        g.setStroke(px(c, widthDp), color)
         return g
     }
 
-    fun text(c: Context, s: CharSequence, sp: Float, color: Int = TEXT, face: Typeface? = null): TextView {
+    fun text(c: Context, s: CharSequence, sp: Float, color: Int = INK, face: Typeface = SERIF): TextView {
         val tv = TextView(c)
         tv.text = s
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
         tv.setTextColor(color)
-        if (face != null) tv.typeface = face
+        tv.typeface = face
         return tv
     }
 
-    fun button(c: Context, label: String, filled: Boolean, onClick: () -> Unit): TextView {
-        val b = text(c, label, 16f, if (filled) ON_ACCENT else TEXT, MEDIUM)
+    /** Small, condensed, letter-spaced capitals: section flags, bylines, buttons. */
+    fun label(c: Context, s: String, color: Int = INK_SOFT, sp: Float = 11f): TextView {
+        val t = text(c, s.uppercase(), sp, color, LABEL)
+        t.letterSpacing = 0.12f
+        return t
+    }
+
+    /**
+     * A square, ruled button. Filled = [ink] block with [paper] text; otherwise an outline.
+     * Pass ink = PAPER and paper = INK for the reversed (dark screen) version.
+     */
+    fun button(
+        c: Context,
+        label: String,
+        filled: Boolean,
+        ink: Int = INK,
+        paper: Int = PAPER,
+        onClick: () -> Unit
+    ): TextView {
+        val b = text(c, label.uppercase(), 14f, if (filled) paper else ink, LABEL)
+        b.letterSpacing = 0.1f
         b.gravity = Gravity.CENTER
-        b.background = if (filled) accentFill(c, 28f)
-        else rounded(c, Color.TRANSPARENT, 28f, Color.parseColor("#55FFFFFF"), 1)
-        b.setPadding(dp(c, 20), dp(c, 15), dp(c, 20), dp(c, 15))
+        b.background = box(c, if (filled) ink else Color.TRANSPARENT, ink, 2f)
+        b.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
         b.isClickable = true
         b.setOnClickListener { onClick() }
         b.setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.alpha = 0.7f
+                MotionEvent.ACTION_DOWN -> v.alpha = 0.6f
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.alpha = 1f
             }
             false
         }
         return b
+    }
+
+    /** A small ON / OFF stamp. Tap to flip. */
+    fun toggle(c: Context, on: Boolean, onChange: (Boolean) -> Unit): TextView {
+        val t = TextView(c)
+        var state = on
+
+        fun paint() {
+            t.text = if (state) "ON" else "OFF"
+            t.setTextColor(if (state) PAPER else INK)
+            t.background = box(c, if (state) INK else Color.TRANSPARENT, INK, 1.5f)
+        }
+
+        t.typeface = LABEL
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        t.letterSpacing = 0.1f
+        t.gravity = Gravity.CENTER
+        t.minWidth = dp(c, 52)
+        t.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7))
+        paint()
+        t.setOnClickListener {
+            state = !state
+            paint()
+            onChange(state)
+        }
+        return t
     }
 
     fun spentLabel(ms: Long): String {
@@ -92,7 +138,7 @@ object Ui {
     }
 }
 
-/** Adds [v] to a vertical/horizontal LinearLayout with a top margin (in dp). Sizes are in pixels. */
+/** Adds [v] to a LinearLayout with a top margin (in dp). Sizes are in pixels. */
 fun LinearLayout.addTo(
     v: View,
     topDp: Int = 0,
@@ -103,5 +149,25 @@ fun LinearLayout.addTo(
     val p = LinearLayout.LayoutParams(w, h, weight)
     p.topMargin = Ui.dp(context, topDp)
     addView(v, p)
+    return this
+}
+
+/** A horizontal rule across the column. */
+fun LinearLayout.rule(thickDp: Float = 1f, topDp: Int = 0, color: Int = Ui.INK): LinearLayout {
+    val v = View(context)
+    v.setBackgroundColor(color)
+    val p = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        Ui.px(context, thickDp).coerceAtLeast(1)
+    )
+    p.topMargin = Ui.dp(context, topDp)
+    addView(v, p)
+    return this
+}
+
+/** The classic thick-over-thin newspaper rule. */
+fun LinearLayout.doubleRule(topDp: Int = 0, color: Int = Ui.INK): LinearLayout {
+    rule(3f, topDp, color)
+    rule(1f, 2, color)
     return this
 }
