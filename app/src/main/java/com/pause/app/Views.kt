@@ -57,15 +57,15 @@ class GateView(
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(d(24), Ui.statusBarHeight(context) + d(8), d(24), d(24))
 
-        // the way out, top right
-        val bar = LinearLayout(context)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.addView(View(context), LinearLayout.LayoutParams(0, WRAP, 1f))
+        // The way out, top right. It sits straight in the column and is pushed right with gravity.
+        // (Do not use an empty spacer View here: a bare View with wrap_content height grows to fill all
+        // the height it is offered, and inside this ScrollView that pushed everything below it off screen.)
         val never = Ui.text(context, "Never mind", 15f, Ui.INK_SOFT, Ui.SERIF)
         never.setPadding(d(12), d(10), 0, d(10))
         never.setOnClickListener { onBack() }
-        bar.addView(never)
-        col.addTo(bar)
+        val neverLp = LinearLayout.LayoutParams(WRAP, WRAP)
+        neverLp.gravity = Gravity.END
+        col.addView(never, neverLp)
 
         col.addTo(Ui.text(context, "Opening $appLabel", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 16)
         val head = Ui.text(context, "What are you here for?", 32f, Ui.INK, Ui.SERIF_BOLD)
