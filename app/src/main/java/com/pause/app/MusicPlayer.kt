@@ -165,7 +165,7 @@ object MusicPlayer {
         seekAt = SystemClock.elapsedRealtime()
         try {
             m.setVolume(0f, 0f) // the fade-in raises it again
-            m.seekTo(p.startMs.toInt(), MediaPlayer.SEEK_CLOSEST)
+            m.seekTo(p.startMs, MediaPlayer.SEEK_CLOSEST) // seekTo(long, int) exists from Android 8 (our minimum)
             if (!m.isPlaying) m.start()
         } catch (e: Exception) {
             seeking = false

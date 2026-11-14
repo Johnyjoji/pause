@@ -59,6 +59,21 @@ cannot pause the reel, and a red note appears near the bottom of the app. Fix it
    **Show on lock screen**.
 3. Tap **Preview the stop screen**. If the red note goes away and Instagram is not behind it, it works.
 
+## If Google Pay says your phone has an unsafe app
+
+Google Pay (and some banking apps) refuse to run when they find an app they can't vouch for. Pause is
+installed from outside the Play Store and runs as an **Accessibility** service, the permission that
+banking malware abuses, so it can trip that check even though Pause cannot read your screen and has no
+internet permission. Google doesn't publish the exact rule, so this is the most likely cause, not a
+certainty. You do not need to uninstall:
+
+1. **Before paying**, switch the guard off. Fastest: add the **Pause** tile to Quick Settings (swipe
+   down, tap the pencil / "Edit", drag **Pause** in), then tap it. Or tap **Paying with Google Pay?
+   Switch the guard off first** at the top of the Pause app. Or Settings → Accessibility → Pause → Off.
+2. **Pay.**
+3. **Afterwards**, tap the tile again (it opens the Accessibility screen) and switch Pause back on.
+   Android doesn't let an app switch an Accessibility service on by itself.
+
 ## Customise (all inside the app)
 
 - **Your words** – add or delete quotes. They show on the question screen and the stop screen.
@@ -88,6 +103,7 @@ cannot pause the reel, and a red note appears near the bottom of the app. Fix it
 - `PauseService.kt` – detects Instagram opening, runs the session, shows the screens
 - `Views.kt` – the question screen, the timer pill and the stop screen's layout
 - `NudgeActivity.kt` – the full-screen window that holds the stop screen
+- `PauseTileService.kt` – the Quick Settings tile that switches the guard off before you pay
 - `SongPartsActivity.kt` – choosing which parts of a song to play
 - `MusicPlayer.kt` – plays the song (or its parts) while the stop screen is up
 - `MainActivity.kt` – the settings screen

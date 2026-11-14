@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var statusBtn: TextView
     private lateinit var helpBox: TextView
     private lateinit var statLine: TextView
+    private lateinit var payLink: TextView
 
     private lateinit var batteryRow: TextView
     private lateinit var batteryBtn: TextView
@@ -185,6 +186,17 @@ class MainActivity : Activity() {
 
         statLine = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF)
         root.addTo(statLine, 8)
+
+        // Google Pay and some banking apps refuse to run while a sideloaded app has Accessibility on.
+        payLink = link("Paying with Google Pay? Switch the guard off first.") {
+            val s = PauseService.instance
+            if (s != null) {
+                s.disableSelf()
+                Toast.makeText(this, "Guard off. Switch it back on here when you're done.", Toast.LENGTH_LONG).show()
+                payLink.postDelayed({ refreshStatus() }, 800)
+            }
+        }
+        root.addTo(payLink, 4)
 
         statusSub = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF)
         statusSub.setLineSpacing(0f, 1.1f)
@@ -631,8 +643,9 @@ class MainActivity : Activity() {
             "Android switched the guard off in the background. Turn it back on, then open " +
                 "“Keep Pause running” below."
         } else {
-            "Pause needs the Accessibility permission to notice when Instagram opens."
+            "The guard is off, so Instagram opens without a question. Switch it on when you want it back."
         }
+        payLink.visibility = if (on) View.VISIBLE else View.GONE
         val vis = if (on) View.GONE else View.VISIBLE
         statusSub.visibility = vis
         statusBtn.visibility = vis
