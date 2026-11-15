@@ -90,6 +90,13 @@ class PauseService : AccessibilityService() {
     private var nextNudgeAtMs = 0L // in "foreground time", not wall-clock time
     private var leftAt = 0L // elapsedRealtime when the guarded app was last left
 
+    // For the stats
+    private var fgPkg: String? = null // the app the running foreground stretch is in
+    private var sessionStartWall = 0L // wall-clock time the check-in began
+    private var sessionPkg: String? = null
+    private var sessionNudges = 0 // stop screens shown during this check-in
+    private var sessionKept = 0 // times you chose "Keep scrolling" during this check-in
+
     private val nudgeRunnable = Runnable {
         if (inTarget && sessionActive && !nudgeUp()) showNudge(false)
     }
@@ -321,13 +328,14 @@ class PauseService : AccessibilityService() {
 
     private fun startClock() {
         fgStart = SystemClock.elapsedRealtime()
+        fgPkg = targetPkg
     }
 
     private fun pauseClock() {
         if (fgStart != 0L) {
             val delta = SystemClock.elapsedRealtime() - fgStart
             accumulatedMs += delta
-            Prefs.addMs(this, delta)
+            Prefs.statTime(this, delta, fgPkg)
             fgStart = 0L
         }
     }
@@ -346,6 +354,7 @@ class PauseService : AccessibilityService() {
             onBack = { cancelGate() }
         )
         gateView = v
+        Prefs.statOpened(this)
         addOverlay(v, full = true, ime = true)
     }
 
@@ -356,7 +365,11 @@ class PauseService : AccessibilityService() {
         sessionTask = task
         accumulatedMs = 0L
         nextNudgeAtMs = Prefs.firstMin(this) * 60_000L
-        Prefs.addSession(this)
+        sessionStartWall = System.currentTimeMillis()
+        sessionPkg = targetPkg
+        sessionNudges = 0
+        sessionKept = 0
+        Prefs.statCheckIn(this)
         Prefs.addRecent(this, task)
         resumeSession()
     }
@@ -377,6 +390,10 @@ class PauseService : AccessibilityService() {
 
     private fun showNudge(preview: Boolean) {
         if (nudgeUp()) return
+        if (!preview) {
+            Prefs.statNudge(this)
+            sessionNudges++
+        }
         // The quote decides the song: each quote can have its own, or shuffle from your library.
         val quote = Prefs.randomQuote(this)
         val task = if (preview) "Find a movie to watch" else (sessionTask ?: "something that matters")
@@ -428,7 +445,7 @@ class PauseService : AccessibilityService() {
 
     /** "Close it — I'm done" on the stop screen (either kind). */
     fun onNudgeClose() {
-        if (nudgeIsPreview) removeNudge() else exitApp()
+        if (nudgeIsPreview) removeNudge() else exitApp(Prefs.END_CLOSED)
     }
 
     /** "Keep scrolling" on the stop screen (either kind). */
@@ -470,6 +487,8 @@ class PauseService : AccessibilityService() {
 
     /** "Keep scrolling": close the stop screen, ask again after the repeat interval. */
     private fun snooze() {
+        Prefs.statKept(this)
+        sessionKept++
         nextNudgeAtMs = fgTotalMs() + Prefs.repeatMin(this) * 60_000L
         removeNudge()
         // Give Instagram a moment to come back to the front before the pill is drawn over it.
@@ -479,20 +498,19 @@ class PauseService : AccessibilityService() {
 
     /** "Never mind" on the gate screen. */
     private fun cancelGate() {
-        Prefs.addExit(this)
+        Prefs.statTurnedBack(this) // no check-in happened: this is the question screen, before Start
         onLeave()
         goHome()
     }
 
-    /** "Close it" on the nudge, or "Done" on the pill. */
-    private fun exitApp() {
-        Prefs.addExit(this)
+    /** "Close it" on the stop screen ([how] = END_CLOSED), or "Done" on the pill (END_DONE). */
+    private fun exitApp(how: String) {
         // Ask for Home first and keep the stop screen up a moment longer, so Instagram never shows (and
         // never starts playing) in the gap between the stop screen closing and the home screen arriving.
         goHome()
         removeNudge(finishDelayMs = 600)
         onLeave() // banks the time spent
-        endSession()
+        endSession(how)
     }
 
     private fun goHome() {
@@ -500,7 +518,18 @@ class PauseService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
-    private fun endSession() {
+    /** Ends the check-in. [how] says why; "left" is the default (you went away and the grace time ran out). */
+    private fun endSession(how: String = Prefs.END_LEFT) {
+        if (sessionActive) {
+            Prefs.statEnded(this, how)
+            Prefs.logVisit(
+                this,
+                Visit(
+                    sessionStartWall, sessionTask ?: "", sessionPkg ?: "", fgTotalMs(),
+                    sessionNudges, sessionKept, how
+                )
+            )
+        }
         sessionActive = false
         sessionTask = null
         accumulatedMs = 0L
@@ -526,7 +555,7 @@ class PauseService : AccessibilityService() {
         val maxLabel = (resources.displayMetrics.widthPixels * 0.46f).toInt()
         val v = PillView(
             this, maxLabel,
-            onDone = { exitApp() },
+            onDone = { exitApp(Prefs.END_DONE) },
             onDragStart = { pillDragStart() },
             onDragBy = { dx, dy -> pillDragBy(dx, dy) },
             onDragEnd = { pillDragEnd() }

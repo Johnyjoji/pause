@@ -5,7 +5,7 @@ Type a task ("find a movie", "reply to Aarav"), tap Start, and a small pill with
 timer floats at the top. **Drag the pill anywhere** (say, away from Instagram's search bar) and Pause
 remembers the spot; "Put the timer back at the top" in Timing resets it. When the time you allowed is up, a full-screen **stop-scrolling screen**
 appears with **one of your own quotes set huge in the middle of the page** (it shows first, then your
-task, a small breathing ring and the buttons fade in) and **your chosen music**.
+task, the quiet word "breathe" and the buttons fade in) and **your chosen music**.
 
 The stop screen is a full screen of its own, not a layer on top of Instagram. That covers Instagram
 completely, so Android stops it and the reel pauses while your music plays. "Keep scrolling" closes the
@@ -76,6 +76,10 @@ certainty. You do not need to uninstall:
 
 ## Customise (all inside the app)
 
+The app has five plain-text tabs along the bottom: **Home** (guard on/off, today's three numbers, the
+stop-screen preview and the keep-running steps), **Stats**, **Words**, **Music** and **Settings** (timing and
+guarded apps).
+
 - **Your words** – add or delete quotes. They show on the question screen and the stop screen.
 - **Your songs** – add as many songs as you like from your phone (select several at once). Tap the
   ♪ line under any quote to give it its own song, the built-in calm loop, or "Shuffle my songs".
@@ -87,6 +91,24 @@ certainty. You do not need to uninstall:
 - **Timing** – first nudge after N min, repeat every N min, how long you can leave and return to
   the same task, and an optional 8-second wait before "Keep scrolling".
 - **Guarded apps** – Instagram by default; YouTube, Facebook, Snapchat, X and Reddit are optional.
+
+## What the numbers on the Stats tab mean
+
+Every outcome has its own counter, so nothing is counted twice.
+
+- **Time in your guarded apps** – only time spent inside them with the screen on. The question screen and
+  the stop screen don't count. Compared with yesterday (Today), or the 7 / 30 days before.
+- **Check-ins** – you typed a task and tapped Start.
+- **Turned back** – you tapped "Never mind" on the question screen. No check-in happened.
+- **How check-ins ended** – you tapped Done on the pill, you closed it at the stop screen, or you just left
+  the app (the grace time ran out).
+- **Stop screen shown / closed / kept scrolling** – the preview button is never counted.
+- **Through the day / When you scroll** – minutes per hour, so you can see which hours get you.
+- **Recent check-ins** – the last eight, with the task, how long, and how each one ended.
+
+Older versions counted "Never mind", "Close it" and "Done" together as "closed early", which is why that
+number could be bigger than the check-ins. It can't be split afterwards, so check-ins and time from before
+are kept and the old "closed early" number is dropped. Numbers older than about four months are cleared.
 
 ## Why it's light on battery
 
@@ -106,5 +128,6 @@ certainty. You do not need to uninstall:
 - `PauseTileService.kt` – the Quick Settings tile that switches the guard off before you pay
 - `SongPartsActivity.kt` – choosing which parts of a song to play
 - `MusicPlayer.kt` – plays the song (or its parts) while the stop screen is up
-- `MainActivity.kt` – the settings screen
+- `MainActivity.kt` – the main screen and its five tabs
+- `Charts.kt` – the plain bar chart and the split bar on the Stats tab
 - `Prefs.kt` – default quotes and settings

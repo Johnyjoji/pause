@@ -1,0 +1,138 @@
+package com.pause.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.util.TypedValue
+import android.view.View
+
+/**
+ * Plain bars on paper: one ink baseline, flat bars, small serif labels. If [mark] is set, that bar is
+ * drawn in full ink and the others in a lighter tone, so "today" or "now" stands out. Give it an explicit
+ * height when you add it to a layout.
+ */
+class BarChart(context: Context) : View(context) {
+
+    private var values: List<Long> = emptyList()
+    private var labels: List<String> = emptyList()
+    private var mark = -1
+    private var showValues = false
+
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val basePaint = Paint()
+
+    init {
+        textPaint.typeface = Ui.SERIF
+        textPaint.textAlign = Paint.Align.CENTER
+        basePaint.color = Ui.INK
+        basePaint.strokeWidth = Ui.px(context, 1f).toFloat().coerceAtLeast(1f)
+    }
+
+    private fun sp(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
+    private fun dpf(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
+
+    /**
+     * [values] are milliseconds, one per bar. [labels] has one entry per bar ("" for none). [mark] is the
+     * index of the bar to highlight, or -1. [showValues] prints the minutes above each bar.
+     */
+    fun set(values: List<Long>, labels: List<String>, mark: Int, showValues: Boolean) {
+        this.values = values
+        this.labels = labels
+        this.mark = mark
+        this.showValues = showValues
+        invalidate()
+    }
+
+    private fun minutesLabel(ms: Long): String {
+        val m = (ms + 30_000L) / 60_000L
+        return if (m == 0L) "<1" else m.toString()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val n = values.size
+        if (n == 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val textSize = sp(11f)
+        val bottom = h - textSize * 1.7f
+        val top = if (showValues) textSize * 1.8f else dpf(4f)
+
+        var max = 1L
+        for (v in values) if (v > max) max = v
+
+        val slot = w / n
+        val gap = minOf(slot * 0.3f, dpf(10f))
+        val barW = slot - gap
+
+        canvas.drawLine(0f, bottom, w, bottom, basePaint)
+
+        for (i in 0 until n) {
+            val v = values[i]
+            val x = i * slot + gap / 2f
+            var bh = (v.toFloat() / max.toFloat()) * (bottom - top)
+            if (v > 0L && bh < dpf(2f)) bh = dpf(2f)
+            if (v == 0L) bh = dpf(1.5f)
+            barPaint.color = when {
+                v == 0L -> Ui.HAIR
+                mark < 0 || i == mark -> Ui.INK
+                else -> Ui.HAIR
+            }
+            canvas.drawRect(x, bottom - bh, x + barW, bottom, barPaint)
+
+            if (showValues && v > 0L) {
+                textPaint.textSize = textSize
+                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                canvas.drawText(minutesLabel(v), x + barW / 2f, bottom - bh - dpf(4f), textPaint)
+            }
+
+            val label = if (i < labels.size) labels[i] else ""
+            if (label.isNotEmpty()) {
+                textPaint.textSize = textSize
+                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                val half = textPaint.measureText(label) / 2f
+                val centre = x + barW / 2f
+                val cx = if (w - half >= half) centre.coerceIn(half, w - half) else centre
+                canvas.drawText(label, cx, h - textSize * 0.35f, textPaint)
+            }
+        }
+    }
+}
+
+/** One flat bar cut into proportional pieces, each with its own colour. Give it an explicit height. */
+class SplitBar(context: Context) : View(context) {
+
+    private var parts: List<Pair<Long, Int>> = emptyList()
+    private val paint = Paint()
+
+    /** Each part is (size, colour). Parts of size 0 are skipped. */
+    fun set(parts: List<Pair<Long, Int>>) {
+        this.parts = parts
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        var total = 0L
+        for (p in parts) total += p.first
+        if (total <= 0L) {
+            paint.color = Ui.HAIR
+            canvas.drawRect(0f, h / 2f - 1f, w, h / 2f + 1f, paint)
+            return
+        }
+        val shown = parts.filter { it.first > 0L }
+        val gap = Ui.px(context, 2f).toFloat()
+        val usable = w - gap * (shown.size - 1)
+        var x = 0f
+        for (p in shown) {
+            val seg = usable * p.first.toFloat() / total.toFloat()
+            paint.color = p.second
+            canvas.drawRect(x, 0f, x + seg, h, paint)
+            x += seg + gap
+        }
+    }
+}

@@ -62,15 +62,6 @@ object Ui {
         return g
     }
 
-    /** A thin circle outline (used for the breathing ring). */
-    fun ring(c: Context, color: Int, widthDp: Float): GradientDrawable {
-        val g = GradientDrawable()
-        g.setShape(GradientDrawable.OVAL)
-        g.setColor(Color.TRANSPARENT)
-        g.setStroke(px(c, widthDp), color)
-        return g
-    }
-
     fun text(c: Context, s: CharSequence, sp: Float, color: Int = INK, face: Typeface = SERIF): TextView {
         val tv = TextView(c)
         tv.text = s
@@ -149,6 +140,21 @@ object Ui {
     fun spentLabel(ms: Long): String {
         val m = ms / 60000
         return if (m < 1) "under a minute" else "$m min"
+    }
+
+    /** 4380000 -> "1 h 13 min" (compact: "1h 13m"). Under a minute it shows seconds. */
+    fun duration(ms: Long, compact: Boolean = false): String {
+        if (ms <= 0L) return if (compact) "0m" else "0 min"
+        val secs = (ms + 500L) / 1000L
+        if (secs < 60L) return if (compact) "${secs}s" else "$secs s"
+        val m = (ms + 30_000L) / 60_000L
+        val h = m / 60L
+        val mm = m % 60L
+        return when {
+            h == 0L -> if (compact) "${mm}m" else "$mm min"
+            mm == 0L -> if (compact) "${h}h" else "$h h"
+            else -> if (compact) "${h}h ${mm}m" else "$h h $mm min"
+        }
     }
 }
 

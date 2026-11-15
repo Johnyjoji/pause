@@ -11,7 +11,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -265,7 +264,7 @@ private fun quoteSize(q: String): Float = when {
 /**
  * Full-screen stop page, printed in reverse. Your quote is the whole point of it: it is set huge in the
  * middle of the page with a red quotation mark and a soft glow, and it appears first. Your task, the
- * breathing ring and the buttons are smaller and fade in a moment later.
+ * quiet word "breathe" and the buttons are smaller and fade in a moment later.
  */
 class NudgeView(
     context: Context,
@@ -278,9 +277,6 @@ class NudgeView(
     private val onKeep: () -> Unit
 ) : FrameLayout(context) {
 
-    private val ring = View(context)
-    private var breathe: ObjectAnimator? = null
-    private var breatheY: ObjectAnimator? = null
     private var holdLeft = holdSeconds
     private val keepBtn: TextView
 
@@ -337,15 +333,12 @@ class NudgeView(
         col.addTo(taskView, 4)
         rest.add(taskView)
 
-        // a small, dim breathing ring; it should not compete with the quote
-        val ringBox = FrameLayout(context)
-        ring.background = Ui.ring(context, Ui.NIGHT_HAIR, 1.5f)
-        ringBox.addView(ring, FrameLayout.LayoutParams(MATCH, MATCH))
-        val ringLp = LinearLayout.LayoutParams(d(44), d(44))
-        ringLp.topMargin = d(22)
-        ringLp.gravity = Gravity.CENTER_HORIZONTAL
-        col.addView(ringBox, ringLp)
-        rest.add(ringBox)
+        // just the word, quiet and centred; it should not compete with the quote
+        val breatheWord = Ui.text(context, "breathe", 17f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+        breatheWord.gravity = Gravity.CENTER_HORIZONTAL
+        breatheWord.letterSpacing = 0.1f
+        col.addTo(breatheWord, 26)
+        rest.add(breatheWord)
 
         val doneBtn = Ui.button(context, "I'm done", true, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose() }
         col.addTo(doneBtn, 22)
@@ -388,25 +381,10 @@ class NudgeView(
         // ... and only then does everything else appear
         for (v in rest) v.animate().alpha(1f).setStartDelay(900).setDuration(600).start()
 
-        val anim = ObjectAnimator.ofFloat(ring, View.SCALE_X, 0.8f, 1.0f)
-        val animY = ObjectAnimator.ofFloat(ring, View.SCALE_Y, 0.8f, 1.0f)
-        for (a in listOf(anim, animY)) {
-            a.duration = 4000
-            a.repeatCount = ObjectAnimator.INFINITE
-            a.repeatMode = ObjectAnimator.REVERSE
-            a.interpolator = AccelerateDecelerateInterpolator()
-        }
-        anim.start()
-        animY.start()
-        breathe = anim
-        breatheY = animY
-
         if (holdSeconds > 0) postDelayed(tick, 1000)
     }
 
     override fun onDetachedFromWindow() {
-        breathe?.cancel()
-        breatheY?.cancel()
         hero.animate().cancel()
         for (v in rest) v.animate().cancel()
         removeCallbacks(tick)

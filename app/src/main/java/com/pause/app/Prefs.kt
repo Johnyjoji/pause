@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -21,7 +22,53 @@ data class Part(val startMs: Long, val endMs: Long)
  */
 data class Song(val id: String, val uri: String, val name: String, val parts: List<Part> = emptyList())
 
-/** All settings + tiny daily stats. Plain SharedPreferences, read on demand (no listeners, no polling). */
+/**
+ * One day's numbers. Every outcome has its own counter, so nothing is counted twice:
+ *  - [opened]     the question screen was shown (you opened a guarded app)
+ *  - [checkIns]   you typed a task and tapped Start
+ *  - [turnedBack] you tapped "Never mind" on the question screen (so no check-in happened)
+ *  - [nudges]     the stop screen came up during a check-in (the preview does not count)
+ *  - [kept]       "Keep scrolling" on the stop screen
+ *  - [closed]     "Close it" on the stop screen
+ *  - [done]       "Done" on the timer pill
+ *  - [left]       the check-in ended because you simply left the app
+ * [ms] is the time spent inside guarded apps; [hours] splits it by hour of the day, [apps] by app.
+ */
+class DayStats {
+    var opened = 0
+    var checkIns = 0
+    var turnedBack = 0
+    var nudges = 0
+    var kept = 0
+    var closed = 0
+    var done = 0
+    var left = 0
+    var ms = 0L
+    val hours = LongArray(24)
+    val apps = HashMap<String, Long>()
+
+    fun add(o: DayStats) {
+        opened += o.opened
+        checkIns += o.checkIns
+        turnedBack += o.turnedBack
+        nudges += o.nudges
+        kept += o.kept
+        closed += o.closed
+        done += o.done
+        left += o.left
+        ms += o.ms
+        for (i in 0 until 24) hours[i] += o.hours[i]
+        for ((k, v) in o.apps) apps[k] = (apps[k] ?: 0L) + v
+    }
+}
+
+/** One finished check-in, for the "Recent check-ins" list. [end] is Prefs.END_DONE, END_CLOSED or END_LEFT. */
+data class Visit(
+    val at: Long, val task: String, val app: String, val ms: Long,
+    val nudges: Int, val kept: Int, val end: String
+)
+
+/** All settings + stats. Plain SharedPreferences, read on demand (no listeners, no polling). */
 object Prefs {
     const val INSTAGRAM = "com.instagram.android"
 
@@ -261,20 +308,208 @@ object Prefs {
     fun hardMode(c: Context): Boolean = sp(c).getBoolean("hard_mode", true)
     fun setHardMode(c: Context, v: Boolean) = sp(c).edit().putBoolean("hard_mode", v).apply()
 
-    // ---- daily stats --------------------------------------------------------------------------
-    private fun day(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    // ---- stats --------------------------------------------------------------------------------
+    // One small record per day ("d_yyyyMMdd") plus a short list of recent check-ins. Written only when
+    // something happens (a tap, or a stretch of time ending), never on a timer.
 
-    private fun bump(c: Context, prefix: String, by: Long) {
-        val p = sp(c)
-        val key = prefix + day()
-        p.edit().putLong(key, p.getLong(key, 0L) + by).apply()
+    /** How a check-in ended. */
+    const val END_DONE = "done"
+    const val END_CLOSED = "closed"
+    const val END_LEFT = "left"
+
+    private fun dayKey(timeMs: Long): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(timeMs))
+
+    private fun day(): String = dayKey(System.currentTimeMillis())
+
+    private fun dayToJson(d: DayStats): String {
+        val o = JSONObject()
+        o.put("o", d.opened)
+        o.put("s", d.checkIns)
+        o.put("g", d.turnedBack)
+        o.put("n", d.nudges)
+        o.put("k", d.kept)
+        o.put("c", d.closed)
+        o.put("d", d.done)
+        o.put("l", d.left)
+        o.put("t", d.ms)
+        val h = JSONArray()
+        for (v in d.hours) h.put(v)
+        o.put("h", h)
+        val a = JSONObject()
+        for ((k, v) in d.apps) a.put(k, v)
+        o.put("a", a)
+        return o.toString()
     }
 
-    fun addSession(c: Context) = bump(c, "s_", 1)
-    fun addExit(c: Context) = bump(c, "e_", 1)
-    fun addMs(c: Context, ms: Long) = bump(c, "t_", ms)
+    private fun dayFromJson(raw: String): DayStats {
+        val o = JSONObject(raw)
+        val d = DayStats()
+        d.opened = o.optInt("o")
+        d.checkIns = o.optInt("s")
+        d.turnedBack = o.optInt("g")
+        d.nudges = o.optInt("n")
+        d.kept = o.optInt("k")
+        d.closed = o.optInt("c")
+        d.done = o.optInt("d")
+        d.left = o.optInt("l")
+        d.ms = o.optLong("t")
+        val h = o.optJSONArray("h")
+        if (h != null) {
+            for (i in 0 until minOf(24, h.length())) d.hours[i] = h.optLong(i)
+        }
+        val a = o.optJSONObject("a")
+        if (a != null) {
+            val keys = a.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                d.apps[k] = a.optLong(k)
+            }
+        }
+        return d
+    }
 
-    fun todaySessions(c: Context): Int = sp(c).getLong("s_" + day(), 0L).toInt()
-    fun todayExits(c: Context): Int = sp(c).getLong("e_" + day(), 0L).toInt()
-    fun todayMs(c: Context): Long = sp(c).getLong("t_" + day(), 0L)
+    /**
+     * The numbers for one day ("yyyyMMdd"). A day saved by an older version still shows its check-ins and
+     * time; the old "closed early" counter mixed several things and can't be split, so it is dropped.
+     */
+    fun dayStats(c: Context, key: String): DayStats {
+        val p = sp(c)
+        val raw = p.getString("d_$key", null)
+        if (raw != null) {
+            try {
+                return dayFromJson(raw)
+            } catch (e: Exception) {
+            }
+        }
+        val d = DayStats()
+        d.checkIns = p.getLong("s_$key", 0L).toInt()
+        d.ms = p.getLong("t_$key", 0L)
+        return d
+    }
+
+    fun today(c: Context): DayStats = dayStats(c, day())
+
+    private fun change(c: Context, f: (DayStats) -> Unit) {
+        val key = day()
+        val d = dayStats(c, key)
+        f(d)
+        sp(c).edit().putString("d_$key", dayToJson(d)).apply()
+    }
+
+    fun statOpened(c: Context) = change(c) { it.opened++ }
+    fun statCheckIn(c: Context) = change(c) { it.checkIns++ }
+    fun statTurnedBack(c: Context) = change(c) { it.turnedBack++ }
+    fun statNudge(c: Context) = change(c) { it.nudges++ }
+    fun statKept(c: Context) = change(c) { it.kept++ }
+
+    /** A check-in ended: [how] is END_DONE, END_CLOSED or END_LEFT. */
+    fun statEnded(c: Context, how: String) = change(c) {
+        when (how) {
+            END_DONE -> it.done++
+            END_CLOSED -> it.closed++
+            else -> it.left++
+        }
+    }
+
+    /** Adds [ms] spent in [pkg] that ended just now, split across the hours it covered. */
+    fun statTime(c: Context, ms: Long, pkg: String?) {
+        if (ms <= 0L) return
+        val end = System.currentTimeMillis()
+        change(c) { d ->
+            d.ms += ms
+            if (pkg != null) d.apps[pkg] = (d.apps[pkg] ?: 0L) + ms
+            var t = end - minOf(ms, 12L * 3_600_000L)
+            val cal = Calendar.getInstance()
+            while (t < end) {
+                cal.timeInMillis = t
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                cal.add(Calendar.HOUR_OF_DAY, 1)
+                val next = minOf(end, cal.timeInMillis)
+                d.hours[hour] += next - t
+                t = next
+            }
+        }
+    }
+
+    /** The last [days] days, oldest first, as (a time inside that day, its numbers). [endOffset] skips the most recent days. */
+    fun lastDays(c: Context, days: Int, endOffset: Int = 0): List<Pair<Long, DayStats>> {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 12) // noon, so daylight-saving shifts can't change the date
+        cal.add(Calendar.DAY_OF_YEAR, -endOffset)
+        val times = ArrayList<Long>()
+        for (i in 0 until days) {
+            times.add(cal.timeInMillis)
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        times.reverse()
+        val out = ArrayList<Pair<Long, DayStats>>()
+        for (t in times) out.add(Pair(t, dayStats(c, dayKey(t))))
+        return out
+    }
+
+    fun sum(list: List<Pair<Long, DayStats>>): DayStats {
+        val t = DayStats()
+        for (p in list) t.add(p.second)
+        return t
+    }
+
+    // ---- recent check-ins ---------------------------------------------------------------------
+    fun visits(c: Context): List<Visit> {
+        val raw = sp(c).getString("visits", null) ?: return emptyList()
+        return try {
+            val a = JSONArray(raw)
+            val out = ArrayList<Visit>()
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(
+                    Visit(
+                        o.optLong("at"), o.optString("task"), o.optString("app"), o.optLong("ms"),
+                        o.optInt("n"), o.optInt("k"), o.optString("end", END_LEFT)
+                    )
+                )
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Newest first; only the last 60 are kept. */
+    fun logVisit(c: Context, v: Visit) {
+        val list = ArrayList<Visit>(visits(c))
+        list.add(0, v)
+        val a = JSONArray()
+        for (x in list.take(60)) {
+            val o = JSONObject()
+            o.put("at", x.at)
+            o.put("task", x.task)
+            o.put("app", x.app)
+            o.put("ms", x.ms)
+            o.put("n", x.nudges)
+            o.put("k", x.kept)
+            o.put("end", x.end)
+            a.put(o)
+        }
+        sp(c).edit().putString("visits", a.toString()).apply()
+    }
+
+    /** Drops day records older than about four months so the file stays small. */
+    fun pruneStats(c: Context) {
+        val p = sp(c)
+        val cutoff = dayKey(System.currentTimeMillis() - 120L * 86_400_000L)
+        val e = p.edit()
+        var any = false
+        for (k in p.all.keys) {
+            if (k.length == 10 && k[1] == '_' && k[0] in "dset" && k.substring(2).all { it.isDigit() } &&
+                k.substring(2) < cutoff
+            ) {
+                e.remove(k)
+                any = true
+            }
+        }
+        if (any) e.apply()
+    }
 }

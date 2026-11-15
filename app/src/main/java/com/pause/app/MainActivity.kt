@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
@@ -17,25 +18,46 @@ import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-/** The settings screen: plain type on paper. A title, then one quiet section after another. */
+/**
+ * The main screen: plain type on paper. A title and the guard's status stay at the top, five text tabs
+ * sit at the bottom (Home, Stats, Words, Music, Settings), and each tab is its own page.
+ */
 class MainActivity : Activity() {
 
     private val reqSongs = 42
     private val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
     private val match = LinearLayout.LayoutParams.MATCH_PARENT
 
+    private val tabNames = listOf("Home", "Stats", "Words", "Music", "Settings")
+    private val statsTab = 1
+    private val musicTab = 3
+    private val pages = ArrayList<ScrollView>()
+    private val tabLabels = ArrayList<TextView>()
+    private val tabMarks = ArrayList<View>()
+    private var tab = 0
+
     private lateinit var statusWord: TextView
+    private lateinit var statusBox: LinearLayout
     private lateinit var statusSub: TextView
     private lateinit var statusBtn: TextView
     private lateinit var helpBox: TextView
-    private lateinit var statLine: TextView
+    private lateinit var todayBox: LinearLayout
     private lateinit var payLink: TextView
+
+    private lateinit var statsBody: LinearLayout
+    private val rangeLabels = ArrayList<TextView>()
+    private var statsRange = 1 // 0 = today, 1 = last 7 days, 2 = last 30 days
 
     private lateinit var batteryRow: TextView
     private lateinit var batteryBtn: TextView
@@ -59,32 +81,41 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(Ui.PAPER)
-        scroll.isFillViewport = true
-        scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.isVerticalScrollBarEnabled = false
+        statsRange = savedInstanceState?.getInt("range", 1) ?: 1
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(24), dp(20), dp(24), dp(48))
-        scroll.addView(root)
+        val screen = LinearLayout(this)
+        screen.orientation = LinearLayout.VERTICAL
+        screen.setBackgroundColor(Ui.PAPER)
 
-        buildHeader(root)
-        buildQuotes(root)
-        buildSongs(root)
-        buildTiming(root)
-        buildApps(root)
-        buildKeepAlive(root)
-        buildFooter(root)
+        buildHeader(screen)
 
-        setContentView(scroll)
+        // the pages: one scrolling column per tab, only one visible at a time
+        val frame = FrameLayout(this)
+        screen.addView(frame, lp(match, 0, 1f))
+        buildHome(newPage(frame))
+        buildStats(newPage(frame))
+        buildQuotes(newPage(frame))
+        buildSongs(newPage(frame))
+        val settings = newPage(frame)
+        buildTiming(settings)
+        buildApps(settings)
+
+        buildTabBar(screen)
+        setContentView(screen)
+        showTab(savedInstanceState?.getInt("tab", 0) ?: 0)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab", tab)
+        outState.putInt("range", statsRange)
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
         refreshKeepAlive()
+        Prefs.pruneStats(this)
         refreshStats()
         renderQuotes()
         renderSongs()
@@ -103,10 +134,15 @@ class MainActivity : Activity() {
 
     // ---- building blocks ----------------------------------------------------------------------
 
-    /** A section: a hairline, a headline, an optional one-line note, then the body. */
-    private fun section(root: LinearLayout, headline: String, deck: String? = null): LinearLayout {
-        root.rule(1f, 40, Ui.HAIR)
-        root.addTo(Ui.text(this, headline, 24f, Ui.INK, Ui.SERIF_BOLD), 16)
+    /**
+     * A block on a page: a hairline (not for the first block on a page), a headline, an optional
+     * one-line note, then the body.
+     */
+    private fun section(
+        root: LinearLayout, headline: String, deck: String? = null, first: Boolean = false
+    ): LinearLayout {
+        if (!first) root.rule(1f, 36, Ui.HAIR)
+        root.addTo(Ui.text(this, headline, 24f, Ui.INK, Ui.SERIF_BOLD), if (first) 8 else 16)
         if (deck != null) {
             val t = Ui.text(this, deck, 14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
             t.setLineSpacing(0f, 1.1f)
@@ -171,21 +207,101 @@ class MainActivity : Activity() {
         return t
     }
 
-    // ---- title + status -----------------------------------------------------------------------
+    // ---- frame: title, pages, tab bar ---------------------------------------------------------
 
+    /** The title and the guard's on/off word. They stay on screen on every tab. */
     private fun buildHeader(root: LinearLayout) {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        val title = Ui.text(this, "Pause", 40f, Ui.INK, Ui.SERIF_BOLD)
+        row.setPadding(dp(24), dp(14), dp(24), dp(12))
+        val title = Ui.text(this, "Pause", 30f, Ui.INK, Ui.SERIF_BOLD)
         title.includeFontPadding = false
         row.addView(title, lp(0, wrap, 1f))
         statusWord = Ui.text(this, "", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
         row.addView(statusWord)
-        root.addTo(row, 8)
+        root.addView(row, lp(match, wrap))
+        root.rule(1f, 0, Ui.HAIR)
+    }
 
-        statLine = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF)
-        root.addTo(statLine, 8)
+    /** One scrolling page. Only the page of the chosen tab is visible. */
+    private fun newPage(frame: FrameLayout): LinearLayout {
+        val sv = ScrollView(this)
+        sv.overScrollMode = View.OVER_SCROLL_NEVER
+        sv.isVerticalScrollBarEnabled = false
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(24), dp(14), dp(24), dp(40))
+        sv.addView(col)
+        frame.addView(sv, FrameLayout.LayoutParams(match, match))
+        pages.add(sv)
+        return col
+    }
+
+    /** Four plain words along the bottom. The chosen one is bold with a thick ink line above it. */
+    private fun buildTabBar(root: LinearLayout) {
+        root.rule(1f, 0, Ui.HAIR)
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        tabNames.forEachIndexed { i, name ->
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+            val mark = View(this)
+            cell.addView(mark, lp(match, dp(2)))
+            val label = Ui.text(this, name, 14f, Ui.INK_SOFT, Ui.SERIF)
+            label.gravity = Gravity.CENTER
+            label.setPadding(0, dp(14), 0, dp(16))
+            cell.addView(label, lp(match, wrap))
+            cell.setOnClickListener { showTab(i) }
+            bar.addView(cell, lp(0, wrap, 1f))
+            tabMarks.add(mark)
+            tabLabels.add(label)
+        }
+        root.addView(bar, lp(match, wrap))
+    }
+
+    private fun showTab(i: Int) {
+        tab = i
+        // A song preview belongs to the Music tab; leaving it stops the sound.
+        if (previewKey != null && i != musicTab) {
+            MusicPlayer.stop()
+            previewKey = null
+            renderSongs()
+        }
+        pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+        tabLabels.forEachIndexed { k, t ->
+            t.setTextColor(if (k == i) Ui.INK else Ui.INK_SOFT)
+            t.typeface = if (k == i) Ui.SERIF_BOLD else Ui.SERIF
+        }
+        tabMarks.forEachIndexed { k, m -> m.setBackgroundColor(if (k == i) Ui.INK else Color.TRANSPARENT) }
+    }
+
+    // ---- home: guard status, today, preview, keep running -------------------------------------
+
+    private fun buildHome(root: LinearLayout) {
+        // Only while the guard is off: what happened and how to switch it back on.
+        statusBox = LinearLayout(this)
+        statusBox.orientation = LinearLayout.VERTICAL
+        statusBox.setPadding(0, 0, 0, dp(26))
+        statusSub = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF)
+        statusSub.setLineSpacing(0f, 1.1f)
+        statusBox.addTo(statusSub, 4)
+        statusBtn = Ui.button(this, "Turn the guard on", true) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Toast.makeText(this, "Find “Pause” and switch it on", Toast.LENGTH_LONG).show()
+        }
+        statusBox.addTo(statusBtn, 14)
+        helpBox = link("Switch greyed out? Tap here → ⋮ menu → Allow restricted settings.") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        statusBox.addTo(helpBox, 6)
+        root.addTo(statusBox)
+
+        root.addTo(Ui.text(this, "Today", 24f, Ui.INK, Ui.SERIF_BOLD), 8)
+        todayBox = LinearLayout(this)
+        todayBox.orientation = LinearLayout.VERTICAL
+        root.addTo(todayBox, 12)
+        root.addTo(link("All your numbers →") { showTab(statsTab) }, 4)
 
         // Google Pay and some banking apps refuse to run while a sideloaded app has Accessibility on.
         payLink = link("Paying with Google Pay? Switch the guard off first.") {
@@ -196,22 +312,294 @@ class MainActivity : Activity() {
                 payLink.postDelayed({ refreshStatus() }, 800)
             }
         }
-        root.addTo(payLink, 4)
+        root.addTo(payLink, 10)
 
-        statusSub = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF)
-        statusSub.setLineSpacing(0f, 1.1f)
-        root.addTo(statusSub, 20)
+        buildPreview(root)
+        buildKeepAlive(root)
 
-        statusBtn = Ui.button(this, "Turn the guard on", true) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            Toast.makeText(this, "Find “Pause” and switch it on", Toast.LENGTH_LONG).show()
+        lastLeftNote = Ui.text(this, "", 12f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        lastLeftNote.gravity = Gravity.CENTER
+        root.addTo(lastLeftNote, 20)
+    }
+
+    // ---- stats --------------------------------------------------------------------------------
+
+    private fun buildStats(root: LinearLayout) {
+        // Today / 7 days / 30 days
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        listOf("Today", "7 days", "30 days").forEachIndexed { i, name ->
+            val t = Ui.text(this, name, 15f, Ui.INK_SOFT, Ui.SERIF)
+            t.setPadding(0, dp(8), dp(24), dp(8))
+            t.setOnClickListener {
+                statsRange = i
+                renderStats()
+            }
+            row.addView(t)
+            rangeLabels.add(t)
         }
-        root.addTo(statusBtn, 14)
+        root.addTo(row)
 
-        helpBox = link("Switch greyed out? Tap here → ⋮ menu → Allow restricted settings.") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        statsBody = LinearLayout(this)
+        statsBody.orientation = LinearLayout.VERTICAL
+        root.addTo(statsBody, 4)
+    }
+
+    /** Draws the whole Stats page again for the chosen range. Cheap: it only reads a few small records. */
+    private fun renderStats() {
+        rangeLabels.forEachIndexed { i, t ->
+            val on = i == statsRange
+            t.setTextColor(if (on) Ui.INK else Ui.INK_SOFT)
+            t.typeface = if (on) Ui.SERIF_BOLD else Ui.SERIF
+            t.paintFlags = if (on) (t.paintFlags or Paint.UNDERLINE_TEXT_FLAG) else (t.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv())
         }
-        root.addTo(helpBox, 6)
+
+        val days = when (statsRange) {
+            0 -> 1
+            1 -> 7
+            else -> 30
+        }
+        val now = Prefs.lastDays(this, days)
+        val t = Prefs.sum(now)
+        val prev = Prefs.sum(Prefs.lastDays(this, days, days))
+        val body = statsBody
+        body.removeAllViews()
+
+        // The big number: time spent inside the guarded apps, and how it compares.
+        body.addTo(Ui.label(this, "Time in your guarded apps"), 16)
+        body.addTo(Ui.text(this, Ui.duration(t.ms), 44f, Ui.INK, Ui.SERIF_BOLD), 4)
+        if (statsRange == 0) {
+            if (prev.ms > 0L) {
+                body.addTo(Ui.text(this, "Yesterday: ${Ui.duration(prev.ms)}", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 2)
+            }
+        } else if (prev.ms > 0L) {
+            val period = if (statsRange == 1) "the 7 days before" else "the 30 days before"
+            val diff = t.ms - prev.ms
+            val msg: String
+            val tone: Int
+            if (Math.abs(diff) < 30_000L) {
+                msg = "About the same as $period"
+                tone = Ui.INK_SOFT
+            } else if (diff < 0L) {
+                msg = "${Ui.duration(-diff)} less than $period"
+                tone = Ui.INK
+            } else {
+                msg = "${Ui.duration(diff)} more than $period"
+                tone = Ui.RED
+            }
+            body.addTo(Ui.text(this, msg, 15f, tone, Ui.SERIF_ITALIC), 2)
+        }
+        if (days > 1 && t.ms > 0L) {
+            body.addTo(Ui.text(this, "About ${Ui.duration(t.ms / days)} a day", 15f, Ui.INK_SOFT, Ui.SERIF), 2)
+        }
+
+        val avg = if (t.checkIns > 0) Ui.duration(t.ms / t.checkIns, true) else "–"
+        body.addTo(
+            tileRow(
+                listOf(
+                    Pair(t.checkIns.toString(), "check-ins"),
+                    Pair(avg, "per check-in"),
+                    Pair(t.turnedBack.toString(), "turned back")
+                )
+            ),
+            22
+        )
+
+        // Charts
+        if (statsRange == 0) {
+            val box = section(body, "Through the day", "Minutes in your guarded apps, hour by hour. The dark bar is this hour.")
+            val chart = BarChart(this)
+            chart.set(now[0].second.hours.toList(), hourLabels(), Calendar.getInstance().get(Calendar.HOUR_OF_DAY), false)
+            box.addTo(chart, 0, match, dp(150))
+        } else {
+            val box = section(body, "Day by day", "Minutes in your guarded apps each day. Today is the dark bar.")
+            val weekday = SimpleDateFormat("EEE", Locale.getDefault())
+            val dayMonth = SimpleDateFormat("d MMM", Locale.getDefault())
+            val labels = now.mapIndexed { i, p ->
+                val fromEnd = now.size - 1 - i
+                when {
+                    fromEnd == 0 -> "Today"
+                    days == 7 -> weekday.format(Date(p.first))
+                    fromEnd % 7 == 0 -> dayMonth.format(Date(p.first))
+                    else -> ""
+                }
+            }
+            val chart = BarChart(this)
+            chart.set(now.map { it.second.ms }, labels, now.size - 1, days == 7)
+            box.addTo(chart, 0, match, dp(160))
+
+            // When in the day
+            val hours = LongArray(24)
+            for (d in now) {
+                for (k in 0 until 24) hours[k] += d.second.hours[k]
+            }
+            var busiest = 0
+            for (k in 1 until 24) {
+                if (hours[k] > hours[busiest]) busiest = k
+            }
+            val deck = if (hours[busiest] > 0L) {
+                "Minutes per hour of the day. Busiest around ${hourName(busiest)}."
+            } else {
+                "Minutes per hour of the day."
+            }
+            val box2 = section(body, "When you scroll", deck)
+            val chart2 = BarChart(this)
+            chart2.set(hours.toList(), hourLabels(), -1, false)
+            box2.addTo(chart2, 0, match, dp(130))
+        }
+
+        // How the check-ins ended
+        if (t.checkIns > 0) {
+            val other = (t.checkIns - t.done - t.closed - t.left).coerceAtLeast(0)
+            val box = section(body, "How check-ins ended")
+            val split = SplitBar(this)
+            split.set(
+                listOf(
+                    Pair(t.done.toLong(), Ui.INK),
+                    Pair(t.closed.toLong(), Ui.INK_SOFT),
+                    Pair(t.left.toLong(), Ui.HAIR),
+                    Pair(other.toLong(), Ui.PAPER_SHADE)
+                )
+            )
+            box.addTo(split, 0, match, dp(14))
+            box.addTo(legendRow(Ui.INK, "You tapped Done", t.done), 12)
+            box.addTo(legendRow(Ui.INK_SOFT, "You closed it at the stop screen", t.closed))
+            box.addTo(legendRow(Ui.HAIR, "You just left the app", t.left))
+            if (other > 0) box.addTo(legendRow(Ui.PAPER_SHADE, "Not finished yet", other))
+        }
+
+        // The two screens
+        val screens = section(body, "The two screens")
+        val pct = if (t.nudges > 0) "  (${(t.closed * 100 / t.nudges).coerceAtMost(100)}%)" else ""
+        kvList(
+            screens,
+            listOf(
+                Pair("Question screen shown", t.opened.toString()),
+                Pair("Stop screen shown", t.nudges.toString()),
+                Pair("You closed it", "${t.closed}$pct"),
+                Pair("You kept scrolling", t.kept.toString())
+            )
+        )
+
+        // Which app (only when there is more than one)
+        val used = t.apps.entries.filter { it.value >= 60_000L }.sortedByDescending { it.value }
+        if (used.size >= 2) {
+            val box = section(body, "By app")
+            kvList(box, used.map { Pair(appName(it.key), Ui.duration(it.value)) })
+        }
+
+        // The last few check-ins, whatever the range
+        val recent = section(body, "Recent check-ins")
+        val visits = Prefs.visits(this).take(8)
+        if (visits.isEmpty()) {
+            recent.addTo(
+                Ui.text(this, "Nothing yet. Each check-in is listed here once it ends.", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+            )
+        } else {
+            visits.forEachIndexed { i, v ->
+                if (i > 0) recent.rule(1f, 0, Ui.HAIR)
+                val item = LinearLayout(this)
+                item.orientation = LinearLayout.VERTICAL
+                item.setPadding(0, dp(12), 0, dp(12))
+                item.addView(Ui.text(this, if (v.task.isEmpty()) "(no task)" else v.task, 17f, Ui.INK, Ui.SERIF))
+                item.addView(Ui.text(this, visitLine(v), 13.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC))
+                recent.addView(item, lp(match, wrap))
+            }
+        }
+    }
+
+    private fun appName(pkg: String): String = Prefs.APPS.firstOrNull { it.first == pkg }?.second ?: pkg
+
+    /** A row of big numbers with a small caption under each. Each item is (number, caption). */
+    private fun tileRow(items: List<Pair<String, String>>): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        for (item in items) {
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            col.addView(Ui.text(this, item.first, 25f, Ui.INK, Ui.SERIF_BOLD))
+            col.addView(Ui.text(this, item.second, 13f, Ui.INK_SOFT, Ui.SERIF_ITALIC))
+            row.addView(col, lp(0, wrap, 1f))
+        }
+        return row
+    }
+
+    /** Label on the left, value on the right, a hairline between rows. */
+    private fun kvList(box: LinearLayout, rows: List<Pair<String, String>>) {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) box.rule(1f, 0, Ui.HAIR)
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(11), 0, dp(11))
+            row.addView(Ui.text(this, r.first, 16f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
+            row.addView(Ui.text(this, r.second, 16f, Ui.INK, Ui.SERIF_BOLD))
+            box.addView(row, lp(match, wrap))
+        }
+    }
+
+    /** A colour swatch, a label and a count, for reading the split bar. */
+    private fun legendRow(color: Int, label: String, n: Int): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, dp(6))
+        val swatch = View(this)
+        swatch.background = Ui.box(this, color, Ui.HAIR, 1f)
+        row.addView(swatch, lp(dp(12), dp(12)))
+        val text = lp(0, wrap, 1f)
+        text.leftMargin = dp(10)
+        row.addView(Ui.text(this, label, 15f, Ui.INK, Ui.SERIF), text)
+        row.addView(Ui.text(this, n.toString(), 15f, Ui.INK, Ui.SERIF_BOLD))
+        return row
+    }
+
+    private fun hourLabels(): List<String> = (0 until 24).map { h ->
+        when (h) {
+            0 -> "12a"
+            6 -> "6a"
+            12 -> "12p"
+            18 -> "6p"
+            else -> ""
+        }
+    }
+
+    private fun hourName(h: Int): String {
+        val hh = if (h % 12 == 0) 12 else h % 12
+        return "$hh ${if (h < 12) "am" else "pm"}"
+    }
+
+    /** "Today, 11:02 am" / "Yesterday, 9:15 pm" / "Mon 4 Nov, 8:30 am". */
+    private fun whenLabel(at: Long): String {
+        val then = Calendar.getInstance()
+        then.timeInMillis = at
+        val now = Calendar.getInstance()
+        val sameYear = then.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+        val dayDiff = if (sameYear) now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR) else -1
+        val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
+        val dayName = when (dayDiff) {
+            0 -> "Today"
+            1 -> "Yesterday"
+            else -> SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(at))
+        }
+        return "$dayName, $time"
+    }
+
+    /** The grey line under a recent check-in: when, how long, stop screens, how it ended. */
+    private fun visitLine(v: Visit): String {
+        val parts = ArrayList<String>()
+        parts.add(whenLabel(v.at))
+        if (v.app.isNotEmpty() && Prefs.guarded(this).size > 1) parts.add(appName(v.app))
+        parts.add(Ui.duration(v.ms))
+        if (v.nudges == 1) parts.add("stop screen once") else if (v.nudges > 1) parts.add("stop screen ${v.nudges} times")
+        parts.add(
+            when (v.end) {
+                Prefs.END_DONE -> "tapped Done"
+                Prefs.END_CLOSED -> "closed at the stop screen"
+                else -> "left the app"
+            }
+        )
+        return parts.joinToString("  ·  ")
     }
 
     // ---- your words ---------------------------------------------------------------------------
@@ -219,7 +607,8 @@ class MainActivity : Activity() {
     private fun buildQuotes(root: LinearLayout) {
         val body = section(
             root, "Your words",
-            "Shown when you pause and when it's time to stop. Tap ♪ under a quote to pick its song."
+            "Shown when you pause and when it's time to stop. Tap ♪ under a quote to pick its song.",
+            first = true
         )
 
         quoteList = LinearLayout(this)
@@ -335,7 +724,8 @@ class MainActivity : Activity() {
     private fun buildSongs(root: LinearLayout) {
         val body = section(
             root, "Music",
-            "Add as many songs as you like. Give a quote its own song above, or let Shuffle pick one."
+            "Add as many songs as you like. Give a quote its own song under Words, or let Shuffle pick one.",
+            first = true
         )
 
         body.addTo(toggleRow("Play music on the stop screen", Prefs.musicEnabled(this)) { on ->
@@ -478,7 +868,7 @@ class MainActivity : Activity() {
     // ---- timing + apps ------------------------------------------------------------------------
 
     private fun buildTiming(root: LinearLayout) {
-        val body = section(root, "Timing")
+        val body = section(root, "Timing", first = true)
         body.addTo(sliderRow("First stop screen after", 1, 15, Prefs.firstMin(this), "min") { Prefs.setFirstMin(this, it) })
         body.addTo(sliderRow("Then remind me every", 1, 10, Prefs.repeatMin(this), "min") { Prefs.setRepeatMin(this, it) }, 16)
         body.addTo(
@@ -585,9 +975,7 @@ class MainActivity : Activity() {
 
     // ---- footer -------------------------------------------------------------------------------
 
-    private fun buildFooter(root: LinearLayout) {
-        root.rule(1f, 40, Ui.HAIR)
-
+    private fun buildPreview(root: LinearLayout) {
         // Shown only if the phone refused to open the full-screen stop screen from the background.
         blockedBox = LinearLayout(this)
         blockedBox.orientation = LinearLayout.VERTICAL
@@ -621,10 +1009,6 @@ class MainActivity : Activity() {
                 blockedBox.postDelayed({ refreshBlocked() }, 2300)
             }
         }, 24)
-
-        lastLeftNote = Ui.text(this, "", 12f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
-        lastLeftNote.gravity = Gravity.CENTER
-        root.addTo(lastLeftNote, 20)
     }
 
     // ---- refreshers ---------------------------------------------------------------------------
@@ -646,10 +1030,7 @@ class MainActivity : Activity() {
             "The guard is off, so Instagram opens without a question. Switch it on when you want it back."
         }
         payLink.visibility = if (on) View.VISIBLE else View.GONE
-        val vis = if (on) View.GONE else View.VISIBLE
-        statusSub.visibility = vis
-        statusBtn.visibility = vis
-        helpBox.visibility = vis
+        statusBox.visibility = if (on) View.GONE else View.VISIBLE
     }
 
     private fun refreshKeepAlive() {
@@ -662,8 +1043,19 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStats() {
-        statLine.text = "Today  ·  ${Prefs.todaySessions(this)} check-ins  ·  " +
-            "${Prefs.todayExits(this)} closed early  ·  ${Prefs.todayMs(this) / 60000L} min scrolled"
+        val t = Prefs.today(this)
+        todayBox.removeAllViews()
+        todayBox.addView(
+            tileRow(
+                listOf(
+                    Pair(Ui.duration(t.ms, true), "in guarded apps"),
+                    Pair(t.checkIns.toString(), "check-ins"),
+                    Pair(t.turnedBack.toString(), "turned back")
+                )
+            ),
+            lp(match, wrap)
+        )
+        renderStats()
     }
 
     private fun refreshBlocked() {
