@@ -20,6 +20,7 @@ class NudgeActivity : Activity() {
         const val EXTRA_QUOTE = "quote"
         const val EXTRA_SPENT = "spent"
         const val EXTRA_HOLD = "hold"
+        const val EXTRA_TOP = "top"
 
         /** The one open stop screen, if any. */
         @Volatile
@@ -50,7 +51,8 @@ class NudgeActivity : Activity() {
             i.getIntExtra(EXTRA_HOLD, 0),
             Ui.dp(this, 16),
             onClose = { choose(true) },
-            onKeep = { choose(false) }
+            onKeep = { choose(false) },
+            topLine = i.getStringExtra(EXTRA_TOP)
         )
         setContentView(view)
         svc.onNudgeActivityUp()

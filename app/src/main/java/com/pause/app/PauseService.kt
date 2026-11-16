@@ -112,12 +112,18 @@ class PauseService : AccessibilityService() {
 
     /** After "Keep scrolling": Instagram is back in front, so bring the pill and the clock back. */
     private val restoreRunnable = Runnable {
-        if (inTarget && sessionActive && !nudgeUp()) {
-            if (fgStart == 0L) startClock()
-            showPill()
-            handler.removeCallbacks(tickRunnable)
-            handler.post(tickRunnable)
-            scheduleNudge()
+        if (inTarget && !nudgeUp()) {
+            if (sessionActive) {
+                if (fgStart == 0L) startClock()
+                showPill()
+                handler.removeCallbacks(tickRunnable)
+                handler.post(tickRunnable)
+                scheduleNudge()
+            } else if (gateView == null) {
+                // The stop screen came up as soon as you opened the app (daily limit) and you chose to
+                // carry on: now ask what you are here for.
+                showGate(labelFor(targetPkg ?: ""))
+            }
         }
     }
 
@@ -138,6 +144,7 @@ class PauseService : AccessibilityService() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     handler.removeCallbacks(resumeRunnable)
+                    endLimbo()
                     if (inTarget) sleepPendingPkg = targetPkg
                     onLeave()
                 }
@@ -185,6 +192,7 @@ class PauseService : AccessibilityService() {
     }
 
     private fun cleanup() {
+        endLimbo()
         handler.removeCallbacksAndMessages(null)
         removeGate()
         removePill()
@@ -202,20 +210,98 @@ class PauseService : AccessibilityService() {
     // ---- events -------------------------------------------------------------------------------
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
+        val type = event.eventType
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED || type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            onAppTouched(event) // only ever delivered while we are waiting to see if you are back (see "limbo")
+            return
+        }
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        val cls = event.className?.toString() ?: ""
 
         // Our own screens can raise window events; they must not look like "you left Instagram".
         if (pkg == packageName && (overlaysShowing() || SystemClock.elapsedRealtime() < ignoreOwnUntil)) return
-        if (isTransient(pkg)) return
+        if (isTransient(pkg, cls)) return
 
         sleepPendingPkg = null
         if (Prefs.guarded(this).contains(pkg)) {
+            endLimbo()
             onEnter(pkg)
         } else {
-            if (inTarget) Prefs.setLastLeft(this, pkg) // shown in the app, to spot wrong guesses
+            val wasIn = inTarget
+            val was = targetPkg
+            val hadGate = gateView != null
+            val short = cls.substringAfterLast('.')
+            val cause = if (short.isEmpty()) pkg else "$pkg · $short"
+            if (wasIn) Prefs.setLastLeft(this, cause) // shown in the app, to spot wrong guesses
             onLeave()
+            // Some window we did not recognise took the screen. If it was only a panel and you are still in
+            // Instagram, no event will ever say so, so wait for a sign that you are back (see below).
+            if (wasIn && was != null) startLimbo(was, cause, hadGate)
         }
+    }
+
+    // ---- "limbo": did you really leave? ---------------------------------------------------------
+    //
+    // Android sends no event when a panel (the notification shade, a side bar, a pop-up) closes and the app
+    // underneath is simply in front again. So after any window we did not recognise takes the screen, Pause
+    // tears the pill down (you may really have left) and then, for at most the "same task" time, also
+    // listens for a tap or scroll inside the guarded app. A touch in Instagram proves you are still there:
+    // the check-in carries on, with the time spent in the panel left out. Nothing is listened for outside
+    // this short wait, and it ends the moment a touch, a screen-off or the time limit settles it.
+
+    private var limboPkg: String? = null // the guarded app we think we left, while we wait
+    private var limboCause = ""
+    private var limboHadGate = false // the question screen was up when it began (already counted)
+    private var gateAlreadyCounted = false
+    private var listening = false
+    private val limboEndRunnable = Runnable { endLimbo() }
+
+    private fun startLimbo(pkg: String, cause: String, hadGate: Boolean) {
+        limboPkg = pkg
+        limboCause = cause
+        limboHadGate = hadGate
+        listenForTouches(true)
+        handler.removeCallbacks(limboEndRunnable)
+        handler.postDelayed(limboEndRunnable, Prefs.graceMin(this) * 60_000L)
+    }
+
+    private fun endLimbo() {
+        if (limboPkg == null && !listening) return
+        handler.removeCallbacks(limboEndRunnable)
+        limboPkg = null
+        listenForTouches(false)
+    }
+
+    /** Switches the extra "tap / scroll" events on or off. Only the event types change; the service still
+     *  cannot read the screen (that capability is fixed in its XML and cannot be changed from here). */
+    private fun listenForTouches(on: Boolean) {
+        if (listening == on) return
+        try {
+            val info = serviceInfo ?: return
+            info.eventTypes = if (on) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
+                    AccessibilityEvent.TYPE_VIEW_CLICKED
+            } else {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            }
+            serviceInfo = info
+            listening = on
+        } catch (e: Exception) {
+        }
+    }
+
+    /** A tap or scroll somewhere while we are in limbo. Inside a guarded app it means you never left. */
+    private fun onAppTouched(event: AccessibilityEvent) {
+        val waiting = limboPkg ?: return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg != waiting) return // a plain string compare: this runs for every tap while we wait
+        Prefs.setLastLeft(this, "$limboCause (you were still in the app, so Pause carried on)")
+        gateAlreadyCounted = limboHadGate
+        endLimbo()
+        onEnter(pkg)
+        gateAlreadyCounted = false
     }
 
     private fun overlaysShowing(): Boolean = gateView != null || pillView != null || nudgeUp()
@@ -227,9 +313,11 @@ class PauseService : AccessibilityService() {
         return a != null && !a.closing
     }
 
-    private fun isTransient(pkg: String): Boolean {
+    private fun isTransient(pkg: String, cls: String = ""): Boolean {
         if (pkg == packageName) return false
         if (pkg in TRANSIENT_PKGS) return true
+        // Some phones give the shade / control centre a package of their own. Its window class gives it away.
+        if (looksLikeShade(cls) && !Prefs.guarded(this).contains(pkg)) return true
         if (pkg in imePkgs) return true
         val l = pkg.lowercase()
         if (l.contains("inputmethod") || l.contains("keyboard") || l.contains("systemui")) return true
@@ -243,6 +331,14 @@ class PauseService : AccessibilityService() {
         // list of apps could not be read at all, fall back to the rules above.
         if (realApps.isNotEmpty() && !isRealApp(pkg)) return true
         return false
+    }
+
+    private fun looksLikeShade(cls: String): Boolean {
+        if (cls.isEmpty()) return false
+        val l = cls.lowercase()
+        return l.contains("notificationshade") || l.contains("notificationpanel") ||
+            l.contains("statusbar") || l.contains("controlcenter") || l.contains("quicksettings") ||
+            l.contains("qspanel") || l.contains("shadewindow")
     }
 
     private fun refreshRealApps() {
@@ -279,6 +375,9 @@ class PauseService : AccessibilityService() {
         if (SystemClock.elapsedRealtime() < suppressUntil) return
         if (inTarget && pkg == targetPkg) return
 
+        // Outside the guard hours you chose, Instagram simply opens. A check-in already running is left alone.
+        if (!Prefs.guardActiveNow(this)) return
+
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         if (!pm.isInteractive || km.isKeyguardLocked) {
@@ -297,8 +396,34 @@ class PauseService : AccessibilityService() {
             resumeSession()
         } else {
             endSession()
-            showGate(labelFor(pkg))
+            // The question screen was already counted if it is only coming back after a panel covered it.
+            val count = !gateAlreadyCounted
+            gateAlreadyCounted = false
+            if (limitReached(pkg)) {
+                // Today's time in this app is already used up: the stop screen comes first, the question after.
+                showNudge(false, atOpen = true)
+            } else {
+                showGate(labelFor(pkg), count)
+            }
         }
+    }
+
+    // ---- daily limit ----------------------------------------------------------------------------
+
+    private fun limitMs(): Long = Prefs.dailyLimitMin(this) * 60_000L
+
+    /** Time in [pkg] today: what is banked in the stats plus the stretch that is still running. */
+    private fun usedTodayMs(pkg: String): Long {
+        var ms = Prefs.todayMsIn(this, pkg)
+        if (fgStart != 0L && fgPkg == pkg) ms += SystemClock.elapsedRealtime() - fgStart
+        return ms
+    }
+
+    /** True when a limit is set and today's time in [pkg] has reached it (1.5 s of slack for timer rounding). */
+    private fun limitReached(pkg: String?): Boolean {
+        val limit = limitMs()
+        if (limit <= 0L || pkg == null) return false
+        return usedTodayMs(pkg) + 1500L >= limit
     }
 
     private fun onLeave() {
@@ -345,7 +470,7 @@ class PauseService : AccessibilityService() {
 
     // ---- session flow -------------------------------------------------------------------------
 
-    private fun showGate(app: String) {
+    private fun showGate(app: String, count: Boolean = true) {
         if (gateView != null) return
         val chips = (Prefs.recentTasks(this) + DEFAULT_TASKS).distinctBy { it.lowercase() }.take(6)
         val v = GateView(
@@ -354,7 +479,7 @@ class PauseService : AccessibilityService() {
             onBack = { cancelGate() }
         )
         gateView = v
-        Prefs.statOpened(this)
+        if (count) Prefs.statOpened(this)
         addOverlay(v, full = true, ime = true)
     }
 
@@ -384,22 +509,49 @@ class PauseService : AccessibilityService() {
 
     private fun scheduleNudge() {
         handler.removeCallbacks(nudgeRunnable)
-        val delay = (nextNudgeAtMs - fgTotalMs()).coerceAtLeast(0L)
+        var delay = (nextNudgeAtMs - fgTotalMs()).coerceAtLeast(0L)
+        // The daily limit can bring the stop screen forward. Once it has been reached it no longer does:
+        // the repeat interval decides, so "Keep scrolling" is not answered by another stop screen at once.
+        val pkg = targetPkg
+        val limit = limitMs()
+        if (limit > 0L && pkg != null) {
+            val left = limit - usedTodayMs(pkg)
+            if (left > 1500L && left < delay) delay = left
+        }
         handler.postDelayed(nudgeRunnable, delay)
     }
 
-    private fun showNudge(preview: Boolean) {
+    /**
+     * [atOpen] is the stop screen that comes instead of the question screen, because today's daily limit for
+     * this app was already used up when you opened it. There is no check-in yet, so it has no task.
+     */
+    private fun showNudge(preview: Boolean, atOpen: Boolean = false) {
         if (nudgeUp()) return
+        val limitHit = !preview && (atOpen || limitReached(targetPkg))
         if (!preview) {
-            Prefs.statNudge(this)
-            sessionNudges++
+            if (!atOpen) {
+                Prefs.statNudge(this)
+                sessionNudges++
+            }
+            if (limitHit) Prefs.statLimit(this)
         }
         // The quote decides the song: each quote can have its own, or shuffle from your library.
         val quote = Prefs.randomQuote(this)
-        val task = if (preview) "Find a movie to watch" else (sessionTask ?: "something that matters")
+        val task = if (preview) "Find a movie to watch" else (sessionTask ?: "")
         val spent = if (preview) 4 * 60_000L else fgTotalMs()
-        val hold = if (Prefs.hardMode(this)) (if (preview) 3 else 8) else 0
-        val args = NudgeArgs(task, quote.text, spent, hold)
+
+        // The wait before "Keep scrolling": a fixed few seconds, growing with every time you have already
+        // kept scrolling in this check-in, and never shorter than 10 s once the daily limit is used up.
+        val base = if (Prefs.hardMode(this)) (if (preview) 3 else 8) else 0
+        val grow = if (!preview && !atOpen && Prefs.growWait(this)) 6 * sessionKept else 0
+        var hold = (base + grow).coerceAtMost(45)
+        if (limitHit) hold = maxOf(hold, 10)
+        val top = if (limitHit) {
+            "Today's ${Prefs.dailyLimitMin(this)} min in ${labelFor(targetPkg ?: "")} are used up"
+        } else {
+            null
+        }
+        val args = NudgeArgs(task, quote.text, spent, hold, top)
 
         nudgeArgs = args
         nudgeIsPreview = preview
@@ -418,6 +570,7 @@ class PauseService : AccessibilityService() {
         i.putExtra(NudgeActivity.EXTRA_QUOTE, args.quote)
         i.putExtra(NudgeActivity.EXTRA_SPENT, args.spent)
         i.putExtra(NudgeActivity.EXTRA_HOLD, args.hold)
+        if (args.top != null) i.putExtra(NudgeActivity.EXTRA_TOP, args.top)
         try {
             startActivity(i)
             handler.removeCallbacks(launchCheck)
@@ -437,7 +590,8 @@ class PauseService : AccessibilityService() {
             this, args.task, args.quote, args.spent, args.hold,
             statusBarHeight() + Ui.dp(this, 10),
             onClose = { onNudgeClose() },
-            onKeep = { onNudgeKeep() }
+            onKeep = { onNudgeKeep() },
+            topLine = args.top
         )
         nudgeView = v
         addOverlay(v, full = true)
@@ -697,4 +851,4 @@ class PauseService : AccessibilityService() {
 }
 
 /** What the stop screen shows. Kept so the overlay fallback can show the same thing. */
-private class NudgeArgs(val task: String, val quote: String, val spent: Long, val hold: Int)
+private class NudgeArgs(val task: String, val quote: String, val spent: Long, val hold: Int, val top: String? = null)

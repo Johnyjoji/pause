@@ -32,6 +32,8 @@ data class Song(val id: String, val uri: String, val name: String, val parts: Li
  *  - [closed]     "Close it" on the stop screen
  *  - [done]       "Done" on the timer pill
  *  - [left]       the check-in ended because you simply left the app
+ *  - [limits]     the stop screen came up because your daily limit for an app was used up
+ *                 (while checked in, or straight away when you opened the app)
  * [ms] is the time spent inside guarded apps; [hours] splits it by hour of the day, [apps] by app.
  */
 class DayStats {
@@ -43,6 +45,7 @@ class DayStats {
     var closed = 0
     var done = 0
     var left = 0
+    var limits = 0
     var ms = 0L
     val hours = LongArray(24)
     val apps = HashMap<String, Long>()
@@ -56,6 +59,7 @@ class DayStats {
         closed += o.closed
         done += o.done
         left += o.left
+        limits += o.limits
         ms += o.ms
         for (i in 0 until 24) hours[i] += o.hours[i]
         for ((k, v) in o.apps) apps[k] = (apps[k] ?: 0L) + v
@@ -308,6 +312,58 @@ object Prefs {
     fun hardMode(c: Context): Boolean = sp(c).getBoolean("hard_mode", true)
     fun setHardMode(c: Context, v: Boolean) = sp(c).edit().putBoolean("hard_mode", v).apply()
 
+    /** The wait before "Keep scrolling" gets longer every time you tap it within one check-in. */
+    fun growWait(c: Context): Boolean = sp(c).getBoolean("grow_wait", true)
+    fun setGrowWait(c: Context, v: Boolean) = sp(c).edit().putBoolean("grow_wait", v).apply()
+
+    // ---- daily limit ----------------------------------------------------------------------------
+    /** Minutes you allow yourself in each guarded app per day. 0 means no limit. */
+    fun dailyLimitMin(c: Context): Int = sp(c).getInt("limit_min", 0)
+    fun setDailyLimitMin(c: Context, v: Int) = sp(c).edit().putInt("limit_min", v).apply()
+
+    /** Time already banked today inside [pkg] (a stretch still running is added by the service). */
+    fun todayMsIn(c: Context, pkg: String): Long = today(c).apps[pkg] ?: 0L
+
+    // ---- guard hours ----------------------------------------------------------------------------
+    /** When on, Pause only guards inside the chosen hours and on the chosen days. */
+    fun hoursOn(c: Context): Boolean = sp(c).getBoolean("hours_on", false)
+    fun setHoursOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("hours_on", v).apply()
+
+    fun hoursFrom(c: Context): Int = sp(c).getInt("hours_from", 22)
+    fun setHoursFrom(c: Context, v: Int) = sp(c).edit().putInt("hours_from", v).apply()
+
+    fun hoursTo(c: Context): Int = sp(c).getInt("hours_to", 6)
+    fun setHoursTo(c: Context, v: Int) = sp(c).edit().putInt("hours_to", v).apply()
+
+    /** One bit per weekday, bit 0 = Sunday ... bit 6 = Saturday (Calendar.DAY_OF_WEEK minus 1). All on by default. */
+    fun daysMask(c: Context): Int = sp(c).getInt("days_mask", 127)
+    fun setDaysMask(c: Context, v: Int) = sp(c).edit().putInt("days_mask", v).apply()
+
+    /**
+     * False when guard hours are on and it is outside them. "From" later than "to" runs past midnight
+     * (22 to 6 is the night), and the small hours count as part of the evening before for the day choice.
+     * From equal to "to" means the whole day, so only the days then matter.
+     */
+    fun guardActiveNow(c: Context): Boolean {
+        if (!hoursOn(c)) return true
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val from = hoursFrom(c)
+        val to = hoursTo(c)
+        var dayIdx = cal.get(Calendar.DAY_OF_WEEK) - 1
+        val inWindow: Boolean
+        if (from == to) {
+            inWindow = true
+        } else if (from < to) {
+            inWindow = hour >= from && hour < to
+        } else {
+            inWindow = hour >= from || hour < to
+            if (hour < to) dayIdx = (dayIdx + 6) % 7
+        }
+        if (!inWindow) return false
+        return ((daysMask(c) shr dayIdx) and 1) == 1
+    }
+
     // ---- stats --------------------------------------------------------------------------------
     // One small record per day ("d_yyyyMMdd") plus a short list of recent check-ins. Written only when
     // something happens (a tap, or a stretch of time ending), never on a timer.
@@ -331,6 +387,7 @@ object Prefs {
         o.put("c", d.closed)
         o.put("d", d.done)
         o.put("l", d.left)
+        o.put("m", d.limits)
         o.put("t", d.ms)
         val h = JSONArray()
         for (v in d.hours) h.put(v)
@@ -352,6 +409,7 @@ object Prefs {
         d.closed = o.optInt("c")
         d.done = o.optInt("d")
         d.left = o.optInt("l")
+        d.limits = o.optInt("m")
         d.ms = o.optLong("t")
         val h = o.optJSONArray("h")
         if (h != null) {
@@ -401,6 +459,7 @@ object Prefs {
     fun statTurnedBack(c: Context) = change(c) { it.turnedBack++ }
     fun statNudge(c: Context) = change(c) { it.nudges++ }
     fun statKept(c: Context) = change(c) { it.kept++ }
+    fun statLimit(c: Context) = change(c) { it.limits++ }
 
     /** A check-in ended: [how] is END_DONE, END_CLOSED or END_LEFT. */
     fun statEnded(c: Context, how: String) = change(c) {
@@ -448,6 +507,52 @@ object Prefs {
         val out = ArrayList<Pair<Long, DayStats>>()
         for (t in times) out.add(Pair(t, dayStats(c, dayKey(t))))
         return out
+    }
+
+    /**
+     * Days in a row without tapping "Keep scrolling": [current, best]. Counted from the first day Pause has
+     * numbers for (days you never opened a guarded app count as clean). Today counts until you tap it.
+     * Looks back at most about four months, the same as the stats.
+     */
+    fun streak(c: Context): IntArray {
+        val p = sp(c)
+        val saved: String? = p.getString("since", null)
+        val since: String
+        if (saved != null) {
+            since = saved
+        } else {
+            var first = day()
+            for (k in p.all.keys) {
+                if (k.length == 10 && k.startsWith("d_") && k.substring(2).all { it.isDigit() } &&
+                    k.substring(2) < first
+                ) {
+                    first = k.substring(2)
+                }
+            }
+            since = first
+            p.edit().putString("since", first).apply()
+        }
+        val noon = Calendar.getInstance()
+        noon.set(Calendar.HOUR_OF_DAY, 12)
+        val sinceCal = Calendar.getInstance()
+        sinceCal.time = SimpleDateFormat("yyyyMMdd", Locale.US).parse(since) ?: Date()
+        sinceCal.set(Calendar.HOUR_OF_DAY, 12)
+        val span = Math.round((noon.timeInMillis - sinceCal.timeInMillis) / 86_400_000.0).toInt().coerceIn(0, 125)
+
+        var run = 0
+        var best = 0
+        for (back in span downTo 0) {
+            val t = Calendar.getInstance()
+            t.set(Calendar.HOUR_OF_DAY, 12)
+            t.add(Calendar.DAY_OF_YEAR, -back)
+            if (dayStats(c, dayKey(t.timeInMillis)).kept > 0) {
+                run = 0
+            } else {
+                run++
+                if (run > best) best = run
+            }
+        }
+        return intArrayOf(run, best)
     }
 
     fun sum(list: List<Pair<Long, DayStats>>): DayStats {

@@ -98,6 +98,8 @@ class MainActivity : Activity() {
         buildSongs(newPage(frame))
         val settings = newPage(frame)
         buildTiming(settings)
+        buildLimit(settings)
+        buildHours(settings)
         buildApps(settings)
 
         buildTabBar(screen)
@@ -164,29 +166,40 @@ class MainActivity : Activity() {
         return row
     }
 
+    /**
+     * A label with its value on the right and a slider under it. [step] is the jump between values and
+     * [fmt], if given, writes the value ("No limit", "10 pm") instead of "$value $unit".
+     */
     private fun sliderRow(
-        label: String, minV: Int, maxV: Int, value: Int, unit: String, onChange: (Int) -> Unit
+        label: String, minV: Int, maxV: Int, value: Int, unit: String,
+        step: Int = 1, fmt: ((Int) -> String)? = null, onChange: (Int) -> Unit
     ): LinearLayout {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
 
+        val show = { v: Int ->
+            val f = fmt
+            if (f != null) f(v) else "$v $unit"
+        }
+
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        val valueText = Ui.text(this, "$value $unit", 14f, Ui.INK_SOFT, Ui.SERIF)
+        val valueText = Ui.text(this, show(value), 14f, Ui.INK_SOFT, Ui.SERIF)
         head.addView(Ui.text(this, label, 16f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
         head.addView(valueText)
 
         val bar = SeekBar(this)
-        bar.max = maxV - minV
-        bar.progress = value - minV
+        bar.max = (maxV - minV) / step
+        bar.progress = (value - minV) / step
         bar.progressTintList = ColorStateList.valueOf(Ui.INK)
         bar.progressBackgroundTintList = ColorStateList.valueOf(Ui.HAIR)
         bar.thumbTintList = ColorStateList.valueOf(Ui.INK)
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                valueText.text = "${p + minV} $unit"
-                if (fromUser) onChange(p + minV)
+                val v = minV + p * step
+                valueText.text = show(v)
+                if (fromUser) onChange(v)
             }
 
             override fun onStartTrackingTouch(s: SeekBar?) {}
@@ -405,6 +418,18 @@ class MainActivity : Activity() {
             22
         )
 
+        // Days in a row without tapping "Keep scrolling" (always the whole run, whatever range is chosen)
+        val streak = Prefs.streak(this)
+        val streakBox = section(body, "Streak", "Days in a row without tapping “Keep scrolling”. Today counts until you do.")
+        streakBox.addTo(
+            tileRow(
+                listOf(
+                    Pair(streak[0].toString(), if (streak[0] == 1) "day in a row" else "days in a row"),
+                    Pair(streak[1].toString(), if (streak[1] == 1) "day, your best" else "days, your best")
+                )
+            )
+        )
+
         // Charts
         if (statsRange == 0) {
             val box = section(body, "Through the day", "Minutes in your guarded apps, hour by hour. The dark bar is this hour.")
@@ -471,15 +496,13 @@ class MainActivity : Activity() {
         // The two screens
         val screens = section(body, "The two screens")
         val pct = if (t.nudges > 0) "  (${(t.closed * 100 / t.nudges).coerceAtMost(100)}%)" else ""
-        kvList(
-            screens,
-            listOf(
-                Pair("Question screen shown", t.opened.toString()),
-                Pair("Stop screen shown", t.nudges.toString()),
-                Pair("You closed it", "${t.closed}$pct"),
-                Pair("You kept scrolling", t.kept.toString())
-            )
-        )
+        val screenRows = ArrayList<Pair<String, String>>()
+        screenRows.add(Pair("Question screen shown", t.opened.toString()))
+        screenRows.add(Pair("Stop screen shown", t.nudges.toString()))
+        screenRows.add(Pair("You closed it", "${t.closed}$pct"))
+        screenRows.add(Pair("You kept scrolling", t.kept.toString()))
+        if (t.limits > 0) screenRows.add(Pair("Stopped by your daily limit", t.limits.toString()))
+        kvList(screens, screenRows)
 
         // Which app (only when there is more than one)
         val used = t.apps.entries.filter { it.value >= 60_000L }.sortedByDescending { it.value }
@@ -879,6 +902,15 @@ class MainActivity : Activity() {
         body.addTo(toggleRow("Make me wait before “Keep scrolling”", Prefs.hardMode(this)) { on ->
             Prefs.setHardMode(this, on)
         }, 10)
+        body.addTo(toggleRow("Wait longer each time I keep scrolling", Prefs.growWait(this)) { on ->
+            Prefs.setGrowWait(this, on)
+        })
+        body.addTo(
+            Ui.text(
+                this, "Each “Keep scrolling” in a check-in makes the next wait 6 seconds longer, up to 45.",
+                14f, Ui.INK_SOFT, Ui.SERIF_ITALIC
+            ), 2
+        )
 
         // The timer pill can be dragged anywhere while it's showing; this puts it back.
         body.addTo(
@@ -891,6 +923,103 @@ class MainActivity : Activity() {
             Prefs.resetPill(this)
             Toast.makeText(this, "The timer is back at the top", Toast.LENGTH_SHORT).show()
         }, 4)
+    }
+
+    private fun buildLimit(root: LinearLayout) {
+        val body = section(
+            root, "Daily limit",
+            "After this much time in an app today, the stop screen comes up every time you open it. " +
+                "Each guarded app is counted on its own."
+        )
+        body.addTo(
+            sliderRow(
+                "Allow myself", 0, 180, Prefs.dailyLimitMin(this), "min",
+                step = 5, fmt = { v -> if (v == 0) "No limit" else "$v min" }
+            ) { Prefs.setDailyLimitMin(this, it) }
+        )
+    }
+
+    /** Monday first, as the days are shown. The numbers are Prefs' bits: 0 = Sunday ... 6 = Saturday. */
+    private val weekdayBits = listOf(1, 2, 3, 4, 5, 6, 0)
+    private val weekdayShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    private fun buildHours(root: LinearLayout) {
+        val body = section(root, "Guard hours", "Pause only asks inside the hours and days you pick. Outside them, apps just open.")
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        val note = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        val refresh = { note.text = hoursSummary() }
+
+        body.addTo(toggleRow("Only guard at certain times", Prefs.hoursOn(this)) { on ->
+            Prefs.setHoursOn(this, on)
+            box.visibility = if (on) View.VISIBLE else View.GONE
+        })
+        box.addTo(
+            sliderRow("From", 0, 23, Prefs.hoursFrom(this), "", fmt = { v -> hourName(v) }) {
+                Prefs.setHoursFrom(this, it)
+                refresh()
+            }, 8
+        )
+        box.addTo(
+            sliderRow("Until", 0, 23, Prefs.hoursTo(this), "", fmt = { v -> hourName(v) }) {
+                Prefs.setHoursTo(this, it)
+                refresh()
+            }, 16
+        )
+        box.addTo(daysRow(refresh), 18)
+        box.addTo(note, 8)
+        refresh()
+        box.visibility = if (Prefs.hoursOn(this)) View.VISIBLE else View.GONE
+        body.addTo(box)
+    }
+
+    /** Seven letters, Monday first. Tap one to switch that day on or off. */
+    private fun daysRow(onChange: () -> Unit): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        val cells = ArrayList<TextView>()
+
+        fun paint() {
+            val mask = Prefs.daysMask(this)
+            for (k in 0 until 7) {
+                val on = ((mask shr weekdayBits[k]) and 1) == 1
+                val t = cells[k]
+                t.setTextColor(if (on) Ui.INK else Ui.INK_SOFT)
+                t.typeface = if (on) Ui.SERIF_BOLD else Ui.SERIF
+                t.paintFlags = if (on) (t.paintFlags or Paint.UNDERLINE_TEXT_FLAG) else (t.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv())
+            }
+        }
+
+        for (k in 0 until 7) {
+            val t = Ui.text(this, weekdayShort[k].substring(0, 1), 18f, Ui.INK_SOFT, Ui.SERIF)
+            t.gravity = Gravity.CENTER
+            t.setPadding(0, dp(10), 0, dp(10))
+            t.setOnClickListener {
+                Prefs.setDaysMask(this, Prefs.daysMask(this) xor (1 shl weekdayBits[k]))
+                paint()
+                onChange()
+            }
+            row.addView(t, lp(0, wrap, 1f))
+            cells.add(t)
+        }
+        paint()
+        return row
+    }
+
+    /** "Guarding 10 pm to 6 am, Mon, Tue, Wed." */
+    private fun hoursSummary(): String {
+        val from = Prefs.hoursFrom(this)
+        val to = Prefs.hoursTo(this)
+        val mask = Prefs.daysMask(this)
+        val chosen = (0 until 7).filter { ((mask shr weekdayBits[it]) and 1) == 1 }.map { weekdayShort[it] }
+        val days = when {
+            chosen.size == 7 -> "every day"
+            chosen.isEmpty() -> "no days, so Pause stays quiet"
+            else -> chosen.joinToString(", ")
+        }
+        val time = if (from == to) "all day" else "${hourName(from)} to ${hourName(to)}"
+        val nights = if (from > to && chosen.isNotEmpty()) " A night belongs to the day it starts on." else ""
+        return "Guarding $time, $days.$nights"
     }
 
     private fun buildApps(root: LinearLayout) {
@@ -1021,7 +1150,8 @@ class MainActivity : Activity() {
 
     private fun refreshStatus() {
         val on = serviceEnabled()
-        statusWord.text = if (on) "On duty" else "Off"
+        // "Resting": the guard is on but your guard hours say it should stay quiet right now.
+        statusWord.text = if (!on) "Off" else if (Prefs.guardActiveNow(this)) "On duty" else "Resting"
         statusWord.setTextColor(if (on) Ui.INK_SOFT else Ui.RED)
         statusSub.text = if (Prefs.guardWasOn(this)) {
             "Android switched the guard off in the background. Turn it back on, then open " +
@@ -1064,6 +1194,6 @@ class MainActivity : Activity() {
 
     private fun refreshLastLeft() {
         val p = Prefs.lastLeft(this)
-        lastLeftNote.text = if (p == null) "" else "Last window that counted as leaving Instagram: $p"
+        lastLeftNote.text = if (p == null) "" else "Last window that looked like leaving Instagram: $p"
     }
 }

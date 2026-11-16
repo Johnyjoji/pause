@@ -89,8 +89,31 @@ guarded apps).
   many parts as you want: they play one after another with a short fade between them, then start over.
   With no parts chosen, the whole song plays.
 - **Timing** – first nudge after N min, repeat every N min, how long you can leave and return to
-  the same task, and an optional 8-second wait before "Keep scrolling".
+  the same task, an optional 8-second wait before "Keep scrolling", and "Wait longer each time I keep
+  scrolling" (below).
+- **Daily limit** – how many minutes you allow yourself in each guarded app per day (off by default).
+- **Guard hours** – only guard at certain hours and on certain days (off by default).
 - **Guarded apps** – Instagram by default; YouTube, Facebook, Snapchat, X and Reddit are optional.
+
+## Daily limit, guard hours, growing wait, streak
+
+- **Daily limit.** Each guarded app has its own count of today's time (screen on, inside the app; the
+  question screen and the stop screen don't count). When it reaches your limit: if you are checked in,
+  the stop screen comes up at that moment and says the day's minutes are used up; if you open the app
+  after that, the stop screen comes **first**, before the question. "Keep scrolling" there takes you to
+  the question screen. Once the limit is used up, "Keep scrolling" is held for at least 10 seconds, and
+  the stop screen returns on your normal repeat interval. Resets at midnight.
+- **Guard hours.** Switch on "Only guard at certain times", set From / Until and tap the days. From later
+  than Until runs past midnight (10 pm to 6 am is the night), and the small hours belong to the evening
+  they started on, so "Mon–Fri nights" includes Saturday 1 am. From equal to Until means the whole day.
+  Outside the hours Instagram just opens, and the word at the top of the app says **Resting**. A
+  check-in that is already running is not cut off when the hours end.
+- **Growing wait.** Each time you tap "Keep scrolling" within one check-in, the next stop screen makes you
+  wait 6 seconds longer before the button works: 8, 14, 20, 26 … up to 45 seconds. A new check-in starts
+  again at the base wait.
+- **Streak.** On Stats: days in a row without tapping "Keep scrolling", and your best run. Days you never
+  opened a guarded app count as clean, and the run is counted from the first day Pause has numbers for
+  (about four months at most). Today counts until you tap "Keep scrolling".
 
 ## What the numbers on the Stats tab mean
 
@@ -102,7 +125,9 @@ Every outcome has its own counter, so nothing is counted twice.
 - **Turned back** – you tapped "Never mind" on the question screen. No check-in happened.
 - **How check-ins ended** – you tapped Done on the pill, you closed it at the stop screen, or you just left
   the app (the grace time ran out).
-- **Stop screen shown / closed / kept scrolling** – the preview button is never counted.
+- **Stop screen shown / closed / kept scrolling** – the preview button is never counted. A stop screen that
+  came before the question (daily limit already used up) isn't a check-in, so it's counted only as
+  "Stopped by your daily limit".
 - **Through the day / When you scroll** – minutes per hour, so you can see which hours get you.
 - **Recent check-ins** – the last eight, with the task, how long, and how each one ended.
 
@@ -110,9 +135,21 @@ Older versions counted "Never mind", "Close it" and "Done" together as "closed e
 number could be bigger than the check-ins. It can't be split afterwards, so check-ins and time from before
 are kept and the old "closed early" number is dropped. Numbers older than about four months are cleared.
 
+## If you pull down the notification shade
+
+Android sends no signal when the shade closes and Instagram is simply in front again, so Pause can't be
+told you never left. When a window Pause doesn't recognise takes the screen, it takes the pill down (you
+may really have left) and then waits for up to your "Same task if I come back within" time. A tap or
+scroll inside Instagram in that time shows you're still there: the pill comes back and the timer carries
+on, without counting the time spent in the shade. It is not instant: the pill returns on your first tap
+or scroll in Instagram. If it still doesn't come back, the grey line on Home names the window that
+Pause mistook for leaving. Tell me what it says.
+
 ## Why it's light on battery
 
-- It uses one Accessibility event type ("a window changed"). No scroll, tap or text events.
+- It uses one Accessibility event type ("a window changed"). The one exception is the short wait
+  described above: for at most the "same task" time after an unclear window, it also hears taps and
+  scrolls, only to see whether they happen in Instagram, then stops. No text events, ever.
 - No background loop, no foreground notification, no wakelocks, no network, no libraries.
 - Screen off or Instagram closed = nothing scheduled at all.
 - It cannot read your screen (`canRetrieveWindowContent` is off). It only sees which app is open.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pause</string>
-    <string name="service_description">Pause notices when you open a guarded app such as Instagram, asks what you came to do, and shows reminders on top of it. It only sees which app is open. It never reads your screen, messages or passwords.</string>
+    <string name="service_description">Pause notices when you open a guarded app such as Instagram, asks what you came to do, and shows reminders on top of it. It only sees which app is open, and for a short while after a pull-down panel whether you tapped or scrolled in it. It never reads your screen, messages or passwords.</string>
 </resources>

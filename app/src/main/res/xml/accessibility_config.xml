@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Battery-friendly on purpose:
-  - Only ONE event type is requested (a window opened / changed). No scroll, click or text events.
-  - canRetrieveWindowContent is false, so the service cannot read anything on screen.
+  - Only ONE event type is requested here (a window opened / changed). No scroll, click or text events.
+    The one exception is set in code (PauseService, "limbo"): for at most the "same task" time after a
+    window it does not recognise takes the screen, it also listens for a tap or scroll, only to learn
+    whether you are still inside the guarded app. It is switched off again straight after.
+  - canRetrieveWindowContent is false, so the service cannot read anything on screen. That capability is
+    fixed by this file and cannot be changed from code.
   - No timers run while Instagram is closed.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"

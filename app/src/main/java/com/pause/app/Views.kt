@@ -274,7 +274,8 @@ class NudgeView(
     private val holdSeconds: Int,
     topPadPx: Int,
     private val onClose: () -> Unit,
-    private val onKeep: () -> Unit
+    private val onKeep: () -> Unit,
+    topLine: String? = null // replaces "N min in" (used when the daily limit is what stopped you)
 ) : FrameLayout(context) {
 
     private var holdLeft = holdSeconds
@@ -300,7 +301,7 @@ class NudgeView(
         col.setPadding(d(28), topPadPx, d(28), d(36))
 
         // one quiet line at the top
-        val top = Ui.text(context, "${Ui.spentLabel(spentMs)} in", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+        val top = Ui.text(context, topLine ?: "${Ui.spentLabel(spentMs)} in", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
         col.addTo(top, 6)
         rest.add(top)
 
@@ -323,15 +324,17 @@ class NudgeView(
 
         col.addTo(View(context), 0, MATCH, 0, 1.3f)
 
-        // your task, small
-        val youCame = Ui.text(context, "You came here to…", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
-        col.addTo(youCame)
-        rest.add(youCame)
-        val taskView = Ui.text(context, task, 22f, Ui.PAPER, Ui.SERIF_BOLD)
-        taskView.maxLines = 3
-        taskView.ellipsize = TextUtils.TruncateAt.END
-        col.addTo(taskView, 4)
-        rest.add(taskView)
+        // your task, small (left out when there is none: the stop screen that comes before the question)
+        if (task.isNotBlank()) {
+            val youCame = Ui.text(context, "You came here to…", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+            col.addTo(youCame)
+            rest.add(youCame)
+            val taskView = Ui.text(context, task, 22f, Ui.PAPER, Ui.SERIF_BOLD)
+            taskView.maxLines = 3
+            taskView.ellipsize = TextUtils.TruncateAt.END
+            col.addTo(taskView, 4)
+            rest.add(taskView)
+        }
 
         // just the word, quiet and centred; it should not compete with the quote
         val breatheWord = Ui.text(context, "breathe", 17f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
