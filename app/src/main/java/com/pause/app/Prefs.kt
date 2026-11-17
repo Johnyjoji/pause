@@ -34,6 +34,8 @@ data class Song(val id: String, val uri: String, val name: String, val parts: Li
  *  - [left]       the check-in ended because you simply left the app
  *  - [limits]     the stop screen came up because your daily limit for an app was used up
  *                 (while checked in, or straight away when you opened the app)
+ *  - [met]        you said "Yes" to "Did you do what you came for?" when a check-in ended
+ *  - [notMet]     you said "Not quite" to it (a check-in you skipped the question for, or left, is in neither)
  * [ms] is the time spent inside guarded apps; [hours] splits it by hour of the day, [apps] by app.
  */
 class DayStats {
@@ -46,6 +48,8 @@ class DayStats {
     var done = 0
     var left = 0
     var limits = 0
+    var met = 0
+    var notMet = 0
     var ms = 0L
     val hours = LongArray(24)
     val apps = HashMap<String, Long>()
@@ -60,16 +64,22 @@ class DayStats {
         done += o.done
         left += o.left
         limits += o.limits
+        met += o.met
+        notMet += o.notMet
         ms += o.ms
         for (i in 0 until 24) hours[i] += o.hours[i]
         for ((k, v) in o.apps) apps[k] = (apps[k] ?: 0L) + v
     }
 }
 
-/** One finished check-in, for the "Recent check-ins" list. [end] is Prefs.END_DONE, END_CLOSED or END_LEFT. */
+/**
+ * One finished check-in, for the "Recent check-ins" list. [end] is Prefs.END_DONE, END_CLOSED or END_LEFT.
+ * [intent] is your answer to "Did you do what you came for?": Prefs.INTENT_MET, INTENT_NOT, or INTENT_NONE
+ * (not asked, skipped, or you simply left the app).
+ */
 data class Visit(
     val at: Long, val task: String, val app: String, val ms: Long,
-    val nudges: Int, val kept: Int, val end: String
+    val nudges: Int, val kept: Int, val end: String, val intent: Int = 0
 )
 
 /** All settings + stats. Plain SharedPreferences, read on demand (no listeners, no polling). */
@@ -316,6 +326,14 @@ object Prefs {
     fun growWait(c: Context): Boolean = sp(c).getBoolean("grow_wait", true)
     fun setGrowWait(c: Context, v: Boolean) = sp(c).edit().putBoolean("grow_wait", v).apply()
 
+    /** A few lines about today on the stop screen (time, whether you got what you came for, your streak). */
+    fun showFacts(c: Context): Boolean = sp(c).getBoolean("show_facts", true)
+    fun setShowFacts(c: Context, v: Boolean) = sp(c).edit().putBoolean("show_facts", v).apply()
+
+    /** When a check-in ends with Done or "I'm done", ask whether you did what you came for. */
+    fun askIntent(c: Context): Boolean = sp(c).getBoolean("ask_intent", true)
+    fun setAskIntent(c: Context, v: Boolean) = sp(c).edit().putBoolean("ask_intent", v).apply()
+
     // ---- daily limit ----------------------------------------------------------------------------
     /** Minutes you allow yourself in each guarded app per day. 0 means no limit. */
     fun dailyLimitMin(c: Context): Int = sp(c).getInt("limit_min", 0)
@@ -373,6 +391,11 @@ object Prefs {
     const val END_CLOSED = "closed"
     const val END_LEFT = "left"
 
+    /** Your answer to "Did you do what you came for?" */
+    const val INTENT_NONE = 0
+    const val INTENT_MET = 1
+    const val INTENT_NOT = 2
+
     private fun dayKey(timeMs: Long): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(timeMs))
 
     private fun day(): String = dayKey(System.currentTimeMillis())
@@ -388,6 +411,8 @@ object Prefs {
         o.put("d", d.done)
         o.put("l", d.left)
         o.put("m", d.limits)
+        o.put("y", d.met)
+        o.put("x", d.notMet)
         o.put("t", d.ms)
         val h = JSONArray()
         for (v in d.hours) h.put(v)
@@ -410,6 +435,8 @@ object Prefs {
         d.done = o.optInt("d")
         d.left = o.optInt("l")
         d.limits = o.optInt("m")
+        d.met = o.optInt("y")
+        d.notMet = o.optInt("x")
         d.ms = o.optLong("t")
         val h = o.optJSONArray("h")
         if (h != null) {
@@ -452,6 +479,7 @@ object Prefs {
         val d = dayStats(c, key)
         f(d)
         sp(c).edit().putString("d_$key", dayToJson(d)).apply()
+        PauseWidget.refresh(c)
     }
 
     fun statOpened(c: Context) = change(c) { it.opened++ }
@@ -468,6 +496,11 @@ object Prefs {
             END_CLOSED -> it.closed++
             else -> it.left++
         }
+    }
+
+    /** You answered "Did you do what you came for?" as a check-in ended: [answer] is INTENT_MET or INTENT_NOT. */
+    fun statIntent(c: Context, answer: Int) = change(c) {
+        if (answer == INTENT_MET) it.met++ else if (answer == INTENT_NOT) it.notMet++
     }
 
     /** Adds [ms] spent in [pkg] that ended just now, split across the hours it covered. */
@@ -572,7 +605,7 @@ object Prefs {
                 out.add(
                     Visit(
                         o.optLong("at"), o.optString("task"), o.optString("app"), o.optLong("ms"),
-                        o.optInt("n"), o.optInt("k"), o.optString("end", END_LEFT)
+                        o.optInt("n"), o.optInt("k"), o.optString("end", END_LEFT), o.optInt("i")
                     )
                 )
             }
@@ -596,6 +629,7 @@ object Prefs {
             o.put("n", x.nudges)
             o.put("k", x.kept)
             o.put("end", x.end)
+            o.put("i", x.intent)
             a.put(o)
         }
         sp(c).edit().putString("visits", a.toString()).apply()

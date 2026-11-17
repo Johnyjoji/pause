@@ -35,6 +35,26 @@ object MusicPlayer {
 
     val isPlaying: Boolean get() = player != null
 
+    /** True while the stop-screen music has been paused with the Music tab's button. */
+    var paused = false
+        private set
+
+    /** Pauses or resumes the music (the stop screen's Music tab). Returns true if it is paused now. */
+    fun togglePause(): Boolean {
+        val p = player ?: return paused
+        try {
+            if (paused) {
+                p.start()
+                paused = false
+            } else {
+                p.pause()
+                paused = true
+            }
+        } catch (e: Exception) {
+        }
+        return paused
+    }
+
     /**
      * [uri] is a song's address, or null for the built-in calm loop. [parts] are the stretches of that
      * song to play; empty means the whole song, looped.
@@ -46,6 +66,7 @@ object MusicPlayer {
         parts: List<Part> = emptyList()
     ) {
         stop()
+        paused = false
         val app = context.applicationContext
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audio = am
@@ -68,6 +89,7 @@ object MusicPlayer {
     }
 
     fun stop() {
+        paused = false
         handler.removeCallbacks(ticker)
         parts = emptyList()
         partIndex = 0

@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
@@ -15,10 +17,13 @@ import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -30,8 +35,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The main screen: plain type on paper. A title and the guard's status stay at the top, five text tabs
- * sit at the bottom (Home, Stats, Words, Music, Settings), and each tab is its own page.
+ * The main screen: plain type on paper. A title and the guard's status stay at the top, five small
+ * drawn icons sit at the bottom (Home, Stats, Words, Music, Settings), and each tab is its own page.
  */
 class MainActivity : Activity() {
 
@@ -42,14 +47,17 @@ class MainActivity : Activity() {
     private val tabNames = listOf("Home", "Stats", "Words", "Music", "Settings")
     private val statsTab = 1
     private val musicTab = 3
+    private val settingsTab = 4
     private val pages = ArrayList<ScrollView>()
-    private val tabLabels = ArrayList<TextView>()
+    private val tabIcons = ArrayList<TabIcon>()
     private val tabMarks = ArrayList<View>()
     private var tab = 0
 
     private lateinit var statusWord: TextView
     private lateinit var statusBox: LinearLayout
-    private lateinit var statusSub: TextView
+    private lateinit var heroTitle: TextView
+    private lateinit var greeting: TextView // "Good morning" until 9, otherwise hidden
+    private lateinit var heroSub: TextView
     private lateinit var statusBtn: TextView
     private lateinit var helpBox: TextView
     private lateinit var todayBox: LinearLayout
@@ -62,7 +70,8 @@ class MainActivity : Activity() {
     private lateinit var batteryRow: TextView
     private lateinit var batteryBtn: TextView
     private lateinit var keepBody: LinearLayout
-    private lateinit var keepArrow: TextView
+    private lateinit var keepRow: SettingRow
+    private lateinit var appsRow: SettingRow
 
     private lateinit var quoteList: LinearLayout
     private lateinit var songList: LinearLayout
@@ -96,11 +105,7 @@ class MainActivity : Activity() {
         buildStats(newPage(frame))
         buildQuotes(newPage(frame))
         buildSongs(newPage(frame))
-        val settings = newPage(frame)
-        buildTiming(settings)
-        buildLimit(settings)
-        buildHours(settings)
-        buildApps(settings)
+        buildSettings(newPage(frame))
 
         buildTabBar(screen)
         setContentView(screen)
@@ -156,12 +161,24 @@ class MainActivity : Activity() {
         return body
     }
 
-    private fun toggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+    private fun toggleRow(
+        label: String, checked: Boolean, summary: String? = null, onChange: (Boolean) -> Unit
+    ): LinearLayout {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, dp(10), 0, dp(10))
-        row.addView(Ui.text(this, label, 16f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
+        row.setPadding(0, dp(12), 0, dp(12))
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.addView(Ui.text(this, label, 17f, Ui.INK, Ui.SERIF))
+        if (summary != null) {
+            val note = Ui.text(this, summary, 13.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+            note.setLineSpacing(0f, 1.05f)
+            left.addView(note)
+        }
+        val lead = lp(0, wrap, 1f)
+        lead.rightMargin = dp(12)
+        row.addView(left, lead)
         row.addView(Ui.toggle(this, checked, onChange))
         return row
     }
@@ -251,7 +268,7 @@ class MainActivity : Activity() {
         return col
     }
 
-    /** Four plain words along the bottom. The chosen one is bold with a thick ink line above it. */
+    /** Five small drawings along the bottom. The chosen one is inked in full, with a thick line above it. */
     private fun buildTabBar(root: LinearLayout) {
         root.rule(1f, 0, Ui.HAIR)
         val bar = LinearLayout(this)
@@ -261,14 +278,21 @@ class MainActivity : Activity() {
             cell.orientation = LinearLayout.VERTICAL
             val mark = View(this)
             cell.addView(mark, lp(match, dp(2)))
-            val label = Ui.text(this, name, 14f, Ui.INK_SOFT, Ui.SERIF)
-            label.gravity = Gravity.CENTER
-            label.setPadding(0, dp(14), 0, dp(16))
-            cell.addView(label, lp(match, wrap))
-            cell.setOnClickListener { showTab(i) }
+            val holder = LinearLayout(this)
+            holder.gravity = Gravity.CENTER
+            holder.setPadding(0, dp(13), 0, dp(15))
+            val icon = TabIcon(this, i)
+            holder.addView(icon, lp(dp(26), dp(26)))
+            cell.addView(holder, lp(match, wrap))
+            cell.contentDescription = name // read out by TalkBack, since the tab has no words
+            cell.isClickable = true
+            cell.setOnClickListener {
+                cell.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                showTab(i)
+            }
             bar.addView(cell, lp(0, wrap, 1f))
             tabMarks.add(mark)
-            tabLabels.add(label)
+            tabIcons.add(icon)
         }
         root.addView(bar, lp(match, wrap))
     }
@@ -282,39 +306,41 @@ class MainActivity : Activity() {
             renderSongs()
         }
         pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
-        tabLabels.forEachIndexed { k, t ->
-            t.setTextColor(if (k == i) Ui.INK else Ui.INK_SOFT)
-            t.typeface = if (k == i) Ui.SERIF_BOLD else Ui.SERIF
-        }
+        tabIcons.forEachIndexed { k, icon -> icon.chosen = (k == i) }
         tabMarks.forEachIndexed { k, m -> m.setBackgroundColor(if (k == i) Ui.INK else Color.TRANSPARENT) }
     }
 
-    // ---- home: guard status, today, preview, keep running -------------------------------------
+    // ---- home: the front page -----------------------------------------------------------------
 
+    /**
+     * Laid out like the front page of a paper: the lead (what the guard is doing right now), today in
+     * numbers, then "in brief", a few plain rows that each go somewhere.
+     */
     private fun buildHome(root: LinearLayout) {
-        // Only while the guard is off: what happened and how to switch it back on.
+        greeting = Ui.text(this, "Good morning", 22f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        greeting.visibility = View.GONE
+        root.addTo(greeting, 0)
+        root.addTo(Ui.label(this, "The guard"), 4)
+        heroTitle = Ui.text(this, "", 36f, Ui.INK, Ui.SERIF_BOLD)
+        heroTitle.includeFontPadding = false
+        root.addTo(heroTitle, 8)
+        heroSub = Ui.text(this, "", 16f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        heroSub.setLineSpacing(0f, 1.1f)
+        root.addTo(heroSub, 8)
+
+        // Only while the guard is off: how to switch it back on.
         statusBox = LinearLayout(this)
         statusBox.orientation = LinearLayout.VERTICAL
-        statusBox.setPadding(0, 0, 0, dp(26))
-        statusSub = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF)
-        statusSub.setLineSpacing(0f, 1.1f)
-        statusBox.addTo(statusSub, 4)
         statusBtn = Ui.button(this, "Turn the guard on", true) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             Toast.makeText(this, "Find “Pause” and switch it on", Toast.LENGTH_LONG).show()
         }
-        statusBox.addTo(statusBtn, 14)
+        statusBox.addTo(statusBtn, 0)
         helpBox = link("Switch greyed out? Tap here → ⋮ menu → Allow restricted settings.") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         statusBox.addTo(helpBox, 6)
-        root.addTo(statusBox)
-
-        root.addTo(Ui.text(this, "Today", 24f, Ui.INK, Ui.SERIF_BOLD), 8)
-        todayBox = LinearLayout(this)
-        todayBox.orientation = LinearLayout.VERTICAL
-        root.addTo(todayBox, 12)
-        root.addTo(link("All your numbers →") { showTab(statsTab) }, 4)
+        root.addTo(statusBox, 16)
 
         // Google Pay and some banking apps refuse to run while a sideloaded app has Accessibility on.
         payLink = link("Paying with Google Pay? Switch the guard off first.") {
@@ -325,14 +351,26 @@ class MainActivity : Activity() {
                 payLink.postDelayed({ refreshStatus() }, 800)
             }
         }
-        root.addTo(payLink, 10)
+        root.addTo(payLink, 6)
 
+        root.doubleRule(20)
+
+        root.addTo(Ui.label(this, "Today"), 20)
+        todayBox = LinearLayout(this)
+        todayBox.orientation = LinearLayout.VERTICAL
+        root.addTo(todayBox, 8)
+        root.addTo(link("All your numbers →") { showTab(statsTab) }, 8)
+
+        root.addTo(Ui.label(this, "In brief"), 30)
+        root.rule(1f, 6, Ui.INK)
         buildPreview(root)
         buildKeepAlive(root)
+        appsRow = settingRow(root, "Guarded apps", "Pause asks before these open.", "")
+        appsRow.view.setOnClickListener { showTab(settingsTab) }
 
         lastLeftNote = Ui.text(this, "", 12f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
         lastLeftNote.gravity = Gravity.CENTER
-        root.addTo(lastLeftNote, 20)
+        root.addTo(lastLeftNote, 28)
     }
 
     // ---- stats --------------------------------------------------------------------------------
@@ -377,6 +415,7 @@ class MainActivity : Activity() {
         val prev = Prefs.sum(Prefs.lastDays(this, days, days))
         val body = statsBody
         body.removeAllViews()
+        addTonight(body)
 
         // The big number: time spent inside the guarded apps, and how it compares.
         body.addTo(Ui.label(this, "Time in your guarded apps"), 16)
@@ -418,6 +457,9 @@ class MainActivity : Activity() {
             22
         )
 
+        // Did you do what you came for? The answers, as a few sentences and a picture.
+        addReflection(body, now, t)
+
         // Days in a row without tapping "Keep scrolling" (always the whole run, whatever range is chosen)
         val streak = Prefs.streak(this)
         val streakBox = section(body, "Streak", "Days in a row without tapping “Keep scrolling”. Today counts until you do.")
@@ -438,19 +480,8 @@ class MainActivity : Activity() {
             box.addTo(chart, 0, match, dp(150))
         } else {
             val box = section(body, "Day by day", "Minutes in your guarded apps each day. Today is the dark bar.")
-            val weekday = SimpleDateFormat("EEE", Locale.getDefault())
-            val dayMonth = SimpleDateFormat("d MMM", Locale.getDefault())
-            val labels = now.mapIndexed { i, p ->
-                val fromEnd = now.size - 1 - i
-                when {
-                    fromEnd == 0 -> "Today"
-                    days == 7 -> weekday.format(Date(p.first))
-                    fromEnd % 7 == 0 -> dayMonth.format(Date(p.first))
-                    else -> ""
-                }
-            }
             val chart = BarChart(this)
-            chart.set(now.map { it.second.ms }, labels, now.size - 1, days == 7)
+            chart.set(now.map { it.second.ms }, dayAxis(now), now.size - 1, days == 7)
             box.addTo(chart, 0, match, dp(160))
 
             // When in the day
@@ -524,11 +555,210 @@ class MainActivity : Activity() {
                 val item = LinearLayout(this)
                 item.orientation = LinearLayout.VERTICAL
                 item.setPadding(0, dp(12), 0, dp(12))
-                item.addView(Ui.text(this, if (v.task.isEmpty()) "(no task)" else v.task, 17f, Ui.INK, Ui.SERIF))
+                val head = LinearLayout(this)
+                head.orientation = LinearLayout.HORIZONTAL
+                head.gravity = Gravity.CENTER_VERTICAL
+                head.addView(Ui.text(this, if (v.task.isEmpty()) "(no task)" else v.task, 17f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
+                if (v.intent != Prefs.INTENT_NONE) {
+                    val met = v.intent == Prefs.INTENT_MET
+                    val tagLp = lp(wrap, wrap)
+                    tagLp.leftMargin = dp(10)
+                    head.addView(Ui.label(this, if (met) "Got it" else "Not quite", if (met) Ui.INK else Ui.INK_SOFT), tagLp)
+                }
+                item.addView(head, lp(match, wrap))
                 item.addView(Ui.text(this, visitLine(v), 13.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC))
                 recent.addView(item, lp(match, wrap))
             }
         }
+    }
+
+    /** Labels under a day-by-day chart: weekday names for 7 days, a date every week for 30, "Today" at the end. */
+    private fun dayAxis(now: List<Pair<Long, DayStats>>): List<String> {
+        val weekday = SimpleDateFormat("EEE", Locale.getDefault())
+        val dayMonth = SimpleDateFormat("d MMM", Locale.getDefault())
+        return now.mapIndexed { i, p ->
+            val fromEnd = now.size - 1 - i
+            when {
+                fromEnd == 0 -> "Today"
+                now.size == 7 -> weekday.format(Date(p.first))
+                fromEnd % 7 == 0 -> dayMonth.format(Date(p.first))
+                else -> ""
+            }
+        }
+    }
+
+    /**
+     * "Did you do what you came for?" for the chosen range: one bold sentence, a few plain ones about what
+     * stands out, and (for 7 and 30 days) a column of small squares per day. Only answered check-ins count;
+     * ones you skipped or just left are mentioned but not scored.
+     */
+    private fun addReflection(body: LinearLayout, now: List<Pair<Long, DayStats>>, t: DayStats) {
+        val box = section(body, "Reflection", "Did the time go to what you came for?")
+        val days = now.size
+        val answered = t.met + t.notMet
+        val period = when (days) {
+            1 -> "today"
+            7 -> "in the last 7 days"
+            else -> "in the last 30 days"
+        }
+
+        // The recent list (the last 60 check-ins) tells us how long each kind took and what kept slipping.
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now.first().first
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        val recent = Prefs.visits(this).filter { it.at >= start }
+
+        val lead: String
+        if (t.checkIns == 0) {
+            lead = if (days == 1) "No check-ins yet today." else "No check-ins $period."
+        } else if (answered == 0) {
+            lead = if (t.checkIns == 1) "You checked in once $period, with no answer." else "You checked in ${t.checkIns} times $period, with no answers."
+        } else if (t.met == answered) {
+            lead = if (answered == 1) "You came for something $period, and got it." else "Every one of the $answered check-ins you answered $period got what you came for."
+        } else if (t.met == 0) {
+            lead = if (answered == 1) "The one check-in you answered $period did not go to plan." else "None of the $answered check-ins you answered $period got what you came for."
+        } else {
+            lead = "You got what you came for ${t.met} of $answered times $period (${t.met * 100 / answered}%)."
+        }
+        val leadView = Ui.text(this, lead, 19f, Ui.INK, Ui.SERIF_BOLD)
+        leadView.setLineSpacing(0f, 1.08f)
+        box.addTo(leadView)
+
+        val notes = ArrayList<String>()
+        if (answered == 0) {
+            notes.add(
+                if (Prefs.askIntent(this)) {
+                    "When a check-in ends with Done on the timer, or “I'm done” on the stop screen, Pause asks whether you did what you came for. The answers collect here."
+                } else {
+                    "The question is switched off in Settings, under When you finish."
+                }
+            )
+        }
+
+        // How long the two kinds of check-in ran
+        val metMs = recent.filter { it.intent == Prefs.INTENT_MET }.map { it.ms }
+        val notMs = recent.filter { it.intent == Prefs.INTENT_NOT }.map { it.ms }
+        if (metMs.isNotEmpty() && notMs.isNotEmpty()) {
+            val a = metMs.sum() / metMs.size
+            val b = notMs.sum() / notMs.size
+            if (Math.abs(a - b) >= 60_000L) {
+                notes.add("In your recent check-ins, the ones that went to plan took ${Ui.duration(a)} on average. The ones that didn't took ${Ui.duration(b)}.")
+            }
+        }
+
+        // The best and the hardest day
+        if (days > 1) {
+            val fmt = SimpleDateFormat(if (days == 7) "EEEE" else "EEE d MMM", Locale.getDefault())
+            val rate = { d: DayStats -> d.met * 1000 / (d.met + d.notMet) }
+            val ranked = now.filter { it.second.met + it.second.notMet > 0 }.sortedWith(
+                compareBy<Pair<Long, DayStats>>(
+                    { rate(it.second) }, { it.second.met + it.second.notMet }, { it.first }
+                )
+            )
+            if (ranked.size >= 2) {
+                val best = ranked.last()
+                val worst = ranked.first()
+                var s = "Your best day was ${fmt.format(Date(best.first))} (${best.second.met} of ${best.second.met + best.second.notMet})."
+                if (rate(worst.second) < rate(best.second)) {
+                    s += " The hardest was ${fmt.format(Date(worst.first))} (${worst.second.met} of ${worst.second.met + worst.second.notMet})."
+                }
+                notes.add(s)
+            }
+        }
+
+        // A task that keeps coming back as "not quite"
+        val slips = recent.filter { it.intent == Prefs.INTENT_NOT && it.task.isNotBlank() }
+            .groupBy { it.task.trim().lowercase() }
+        val worstTask = slips.entries.maxByOrNull { it.value.size }
+        if (worstTask != null && worstTask.value.size >= 2) {
+            notes.add("“${worstTask.value[0].task}” keeps slipping: ${worstTask.value.size} check-ins, not quite.")
+        }
+
+        for (n in notes) {
+            val tv = Ui.text(this, n, 16f, Ui.INK_SOFT, Ui.SERIF)
+            tv.setLineSpacing(0f, 1.1f)
+            box.addTo(tv, 10)
+        }
+
+        if (answered > 0) {
+            if (days > 1) {
+                val chart = IntentChart(this)
+                chart.set(now.map { it.second.met }, now.map { it.second.notMet }, dayAxis(now), now.size - 1)
+                box.addTo(chart, 18, match, dp(130))
+            }
+            box.addTo(legendRow(Ui.INK, "Got what you came for", t.met), if (days > 1) 10 else 16)
+            box.addTo(legendRow(Ui.PAPER, "Not quite", t.notMet))
+            val unanswered = (t.done + t.closed + t.left - answered).coerceAtLeast(0)
+            if (unanswered > 0) {
+                val word = if (unanswered == 1) "check-in was" else "check-ins were"
+                box.addTo(
+                    Ui.text(this, "$unanswered $word not answered: skipped, or you just left the app.", 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC),
+                    6
+                )
+            }
+        }
+    }
+
+    /**
+     * Tonight's reflection: that day's numbers in a few plain sentences, ending with one thing for tomorrow.
+     * Only at night (9 pm until 4 am; after midnight it still talks about the day that just ended).
+     */
+    private fun addTonight(parent: LinearLayout) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (hour in 4..20) return
+        val late = hour < 4 // after midnight: the day that just ended is yesterday
+        val day = Prefs.sum(Prefs.lastDays(this, 1, if (late) 1 else 0))
+        val before = Prefs.sum(Prefs.lastDays(this, 1, if (late) 2 else 1))
+        val box = section(parent, "Tonight's reflection", if (late) "Yesterday, before you start again." else "The day, before you sleep.", first = true)
+
+        val lead: String
+        if (day.ms < 30_000L && day.checkIns == 0) {
+            lead = "A quiet day: you hardly touched your guarded apps."
+        } else {
+            val diff = day.ms - before.ms
+            val cmp = if (before.ms <= 0L) "" else if (Math.abs(diff) < 30_000L) ", about the same as the day before" else if (diff < 0L) ", ${Ui.duration(-diff)} less than the day before" else ", ${Ui.duration(diff)} more than the day before"
+            lead = "${Ui.duration(day.ms)} in your guarded apps$cmp."
+        }
+        val leadView = Ui.text(this, lead, 19f, Ui.INK, Ui.SERIF_BOLD)
+        leadView.setLineSpacing(0f, 1.08f)
+        box.addTo(leadView)
+
+        val notes = ArrayList<String>()
+        if (day.checkIns > 0) {
+            notes.add(
+                if (day.kept == 0) "${day.checkIns} ${if (day.checkIns == 1) "check-in" else "check-ins"}, and you never tapped “Keep scrolling”."
+                else "${day.checkIns} ${if (day.checkIns == 1) "check-in" else "check-ins"}. You kept scrolling ${day.kept} ${if (day.kept == 1) "time" else "times"}."
+            )
+        } else if (day.kept > 0) {
+            notes.add("You kept scrolling ${day.kept} ${if (day.kept == 1) "time" else "times"}.")
+        }
+        val answered = day.met + day.notMet
+        if (answered > 0) notes.add("You got what you came for ${day.met} of $answered times.")
+        var busiest = 0
+        for (k in 1 until 24) if (day.hours[k] > day.hours[busiest]) busiest = k
+        if (day.hours[busiest] >= 5 * 60_000L) notes.add("Your busiest hour was around ${hourName(busiest)}.")
+        val run = Prefs.streak(this)[0]
+        if (run >= 2) notes.add("Your streak is $run days.")
+
+        // One thing for tomorrow
+        val tomorrow = when {
+            day.kept == 0 && day.checkIns > 0 -> "Tomorrow: do it again."
+            day.kept > 0 && day.hours[busiest] >= 5 * 60_000L -> "Tomorrow: when the stop screen comes around ${hourName(busiest)}, tap “I'm done” the first time."
+            day.kept > 0 -> "Tomorrow: tap “I'm done” the first time the stop screen comes."
+            else -> "Tomorrow: nothing to fix. Keep it that way."
+        }
+        notes.add(tomorrow)
+
+        notes.forEachIndexed { i, n ->
+            val tv = Ui.text(this, n, 16f, if (i == notes.size - 1) Ui.INK else Ui.INK_SOFT, if (i == notes.size - 1) Ui.SERIF_BOLD_ITALIC else Ui.SERIF)
+            tv.setLineSpacing(0f, 1.1f)
+            box.addTo(tv, 10)
+        }
+        parent.rule(1f, 28, Ui.HAIR)
     }
 
     private fun appName(pkg: String): String = Prefs.APPS.firstOrNull { it.first == pkg }?.second ?: pkg
@@ -888,69 +1118,245 @@ class MainActivity : Activity() {
         return "Your song"
     }
 
-    // ---- timing + apps ------------------------------------------------------------------------
+    // ---- settings: grouped rows ---------------------------------------------------------------
 
-    private fun buildTiming(root: LinearLayout) {
-        val body = section(root, "Timing", first = true)
-        body.addTo(sliderRow("First stop screen after", 1, 15, Prefs.firstMin(this), "min") { Prefs.setFirstMin(this, it) })
-        body.addTo(sliderRow("Then remind me every", 1, 10, Prefs.repeatMin(this), "min") { Prefs.setRepeatMin(this, it) }, 16)
-        body.addTo(
-            sliderRow("Same task if I come back within", 1, 10, Prefs.graceMin(this), "min") {
-                Prefs.setGraceMin(this, it)
-            }, 16
-        )
-        body.addTo(toggleRow("Make me wait before “Keep scrolling”", Prefs.hardMode(this)) { on ->
-            Prefs.setHardMode(this, on)
-        }, 10)
-        body.addTo(toggleRow("Wait longer each time I keep scrolling", Prefs.growWait(this)) { on ->
-            Prefs.setGrowWait(this, on)
-        })
-        body.addTo(
-            Ui.text(
-                this, "Each “Keep scrolling” in a check-in makes the next wait 6 seconds longer, up to 45.",
-                14f, Ui.INK_SOFT, Ui.SERIF_ITALIC
-            ), 2
-        )
+    /** One tappable line: a title, a note under it, a value on the right and a small arrow. */
+    private class SettingRow(val view: LinearLayout, val value: TextView, val summary: TextView?)
 
-        // The timer pill can be dragged anywhere while it's showing; this puts it back.
-        body.addTo(
-            Ui.text(
-                this, "Drag the timer anywhere while it's on screen. Pause remembers the spot.",
-                14f, Ui.INK_SOFT, Ui.SERIF_ITALIC
-            ), 14
+    private fun settingRow(root: LinearLayout, title: String, summary: String?, value: String): SettingRow {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(14), 0, dp(14))
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.addView(Ui.text(this, title, 17f, Ui.INK, Ui.SERIF))
+        val note = if (summary != null) {
+            val s = Ui.text(this, summary, 13.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+            s.setLineSpacing(0f, 1.05f)
+            left.addView(s)
+            s
+        } else {
+            null
+        }
+        val lead = lp(0, wrap, 1f)
+        lead.rightMargin = dp(12)
+        row.addView(left, lead)
+
+        val v = Ui.text(this, value, 15f, Ui.INK_SOFT, Ui.SERIF)
+        row.addView(v)
+        val arrow = Ui.text(this, "›", 24f, Ui.HINT, Ui.SERIF)
+        arrow.setPadding(dp(10), 0, 0, 0)
+        row.addView(arrow)
+
+        row.isClickable = true
+        Ui.press(row)
+        root.addView(row, lp(match, wrap))
+        root.rule(1f, 0, Ui.HAIR)
+        return SettingRow(row, v, note)
+    }
+
+    /** A small-caps flag with an ink rule under it, like a newspaper's section label. */
+    private fun group(root: LinearLayout, name: String, first: Boolean = false) {
+        root.addTo(Ui.label(this, name), if (first) 4 else 34)
+        root.rule(1f, 6, Ui.INK)
+    }
+
+    private fun switchRow(root: LinearLayout, title: String, summary: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+        root.addView(toggleRow(title, checked, summary, onChange), lp(match, wrap))
+        root.rule(1f, 0, Ui.HAIR)
+    }
+
+    /** A row that shows a number. Tapping it opens a small sheet with a slider. */
+    private fun numberRow(
+        root: LinearLayout, title: String, summary: String, min: Int, max: Int, step: Int,
+        get: () -> Int, set: (Int) -> Unit, fmt: (Int) -> String
+    ) {
+        val row = settingRow(root, title, summary, fmt(get()))
+        row.view.setOnClickListener {
+            showSheet(title, summary, { body ->
+                body.addView(sliderRow("Set to", min, max, get(), "", step = step, fmt = fmt) { set(it) })
+            }) {
+                row.value.text = fmt(get())
+                refreshStats()
+            }
+        }
+    }
+
+    /** A paper card with a title, your controls and a Done button. [onDone] runs when it closes. */
+    private fun showSheet(title: String, deck: String?, build: (LinearLayout) -> Unit, onDone: () -> Unit) {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(24), dp(22), dp(24), dp(20))
+        col.addView(Ui.text(this, title, 24f, Ui.INK, Ui.SERIF_BOLD))
+        if (deck != null) {
+            val t = Ui.text(this, deck, 14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+            t.setLineSpacing(0f, 1.1f)
+            col.addTo(t, 6)
+        }
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        col.addTo(body, 18)
+        build(body)
+
+        val scroll = ScrollView(this)
+        scroll.addView(col)
+        val dialog = AlertDialog.Builder(this).setView(scroll).create()
+        col.addTo(Ui.button(this, "Done", true) { dialog.dismiss() }, 22)
+        dialog.setOnDismissListener { onDone() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(Ui.box(this, Ui.PAPER, Ui.INK, 1f))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT
         )
-        body.addTo(link("Put the timer back at the top", Ui.INK) {
+    }
+
+    private fun buildSettings(root: LinearLayout) {
+        group(root, "When it stops you", first = true)
+        numberRow(
+            root, "First stop screen", "After you check in.", 1, 15, 1,
+            { Prefs.firstMin(this) }, { Prefs.setFirstMin(this, it) }
+        ) { "$it min" }
+        numberRow(
+            root, "Remind me again", "Every so often while you stay.", 1, 10, 1,
+            { Prefs.repeatMin(this) }, { Prefs.setRepeatMin(this, it) }
+        ) { "$it min" }
+        numberRow(
+            root, "Same task if I come back", "Back within this time, you are not asked again.", 1, 10, 1,
+            { Prefs.graceMin(this) }, { Prefs.setGraceMin(this, it) }
+        ) { "$it min" }
+        switchRow(
+            root, "Today on the stop screen",
+            "A few small lines: time today, whether you got what you came for, your streak. Only the ones that matter at that moment.",
+            Prefs.showFacts(this)
+        ) { Prefs.setShowFacts(this, it) }
+
+        group(root, "The wait")
+        switchRow(root, "Wait before “Keep scrolling”", "Eight seconds before the button works.", Prefs.hardMode(this)) {
+            Prefs.setHardMode(this, it)
+        }
+        switchRow(
+            root, "Wait longer each time",
+            "Six seconds more every time you keep scrolling in a check-in, up to 45.", Prefs.growWait(this)
+        ) { Prefs.setGrowWait(this, it) }
+
+        group(root, "When you finish")
+        switchRow(
+            root, "Ask if I did it",
+            "Tap Done, or “I'm done” on the stop screen, and Pause asks whether you did what you came for. The answers make up your Reflection on Stats.",
+            Prefs.askIntent(this)
+        ) { Prefs.setAskIntent(this, it) }
+
+        group(root, "Limits")
+        numberRow(
+            root, "Daily limit", "Per app, per day. Once it is used up, the stop screen comes first.", 0, 180, 5,
+            { Prefs.dailyLimitMin(this) }, { Prefs.setDailyLimitMin(this, it) }
+        ) { if (it == 0) "No limit" else "$it min" }
+        val hours = settingRow(root, "Guard hours", hoursRowSummary(), hoursRowValue())
+        hours.view.setOnClickListener {
+            showSheet(
+                "Guard hours", "Pause only asks inside the hours and days you pick. Outside them, apps just open.",
+                { body -> fillHours(body) }
+            ) {
+                hours.value.text = hoursRowValue()
+                hours.summary?.text = hoursRowSummary()
+                refreshStatus()
+            }
+        }
+
+        group(root, "Guarded apps")
+        root.addTo(Ui.text(this, "Pause asks before these open.", 14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 8)
+        for ((pkg, label) in Prefs.APPS) appRow(root, pkg, label)
+
+        group(root, "The timer")
+        val timer = settingRow(
+            root, "Timer position", "Drag the timer anywhere while it is showing. Pause remembers the spot.", "Put back"
+        )
+        timer.view.setOnClickListener {
             Prefs.resetPill(this)
             Toast.makeText(this, "The timer is back at the top", Toast.LENGTH_SHORT).show()
-        }, 4)
+        }
     }
 
-    private fun buildLimit(root: LinearLayout) {
-        val body = section(
-            root, "Daily limit",
-            "After this much time in an app today, the stop screen comes up every time you open it. " +
-                "Each guarded app is counted on its own."
-        )
-        body.addTo(
-            sliderRow(
-                "Allow myself", 0, 180, Prefs.dailyLimitMin(this), "min",
-                step = 5, fmt = { v -> if (v == 0) "No limit" else "$v min" }
-            ) { Prefs.setDailyLimitMin(this, it) }
-        )
+    // ---- guarded apps: the real icon, in newsprint grey ---------------------------------------
+
+    private fun appRow(root: LinearLayout, pkg: String, label: String) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(10), 0, dp(10))
+
+        val icon = appIcon(pkg, label)
+        row.addView(icon, lp(dp(40), dp(40)))
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.addView(Ui.text(this, label, 17f, Ui.INK, Ui.SERIF))
+        if (!isInstalled(pkg)) left.addView(Ui.text(this, "Not installed", 13.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC))
+        val lead = lp(0, wrap, 1f)
+        lead.leftMargin = dp(14)
+        lead.rightMargin = dp(12)
+        row.addView(left, lead)
+
+        val on = Prefs.guarded(this).contains(pkg)
+        icon.alpha = if (on) 1f else 0.4f
+        row.addView(Ui.toggle(this, on) { checked ->
+            val s = Prefs.guarded(this).toMutableSet()
+            if (checked) s.add(pkg) else s.remove(pkg)
+            Prefs.setGuarded(this, s)
+            icon.alpha = if (checked) 1f else 0.4f
+            refreshStatus()
+            refreshStats()
+        })
+        root.addView(row, lp(match, wrap))
+        root.rule(1f, 0, Ui.HAIR)
     }
+
+    private fun isInstalled(pkg: String): Boolean {
+        return try {
+            packageManager.getApplicationInfo(pkg, 0)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** The app's own icon turned grey, so it sits in the page like a printed photograph. A letter if it isn't installed. */
+    private fun appIcon(pkg: String, label: String): View {
+        try {
+            val iv = ImageView(this)
+            iv.setImageDrawable(packageManager.getApplicationIcon(pkg))
+            val grey = ColorMatrix()
+            grey.setSaturation(0f)
+            iv.setColorFilter(ColorMatrixColorFilter(grey))
+            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+            iv.background = Ui.round(this, Ui.PAPER_SHADE, 9)
+            iv.clipToOutline = true
+            return iv
+        } catch (e: Exception) {
+            val t = Ui.text(this, label.substring(0, 1), 20f, Ui.INK_SOFT, Ui.SERIF_BOLD)
+            t.gravity = Gravity.CENTER
+            t.background = Ui.box(this, Color.TRANSPARENT, Ui.HAIR, 1f)
+            return t
+        }
+    }
+
+    // ---- guard hours --------------------------------------------------------------------------
 
     /** Monday first, as the days are shown. The numbers are Prefs' bits: 0 = Sunday ... 6 = Saturday. */
     private val weekdayBits = listOf(1, 2, 3, 4, 5, 6, 0)
     private val weekdayShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-    private fun buildHours(root: LinearLayout) {
-        val body = section(root, "Guard hours", "Pause only asks inside the hours and days you pick. Outside them, apps just open.")
+    /** The controls inside the Guard hours sheet. */
+    private fun fillHours(body: LinearLayout) {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         val note = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
         val refresh = { note.text = hoursSummary() }
 
-        body.addTo(toggleRow("Only guard at certain times", Prefs.hoursOn(this)) { on ->
+        body.addView(toggleRow("Only guard at certain times", Prefs.hoursOn(this)) { on ->
             Prefs.setHoursOn(this, on)
             box.visibility = if (on) View.VISIBLE else View.GONE
         })
@@ -970,7 +1376,7 @@ class MainActivity : Activity() {
         box.addTo(note, 8)
         refresh()
         box.visibility = if (Prefs.hoursOn(this)) View.VISIBLE else View.GONE
-        body.addTo(box)
+        body.addView(box)
     }
 
     /** Seven letters, Monday first. Tap one to switch that day on or off. */
@@ -1006,33 +1412,38 @@ class MainActivity : Activity() {
         return row
     }
 
+    /** "every day" / "Mon, Tue, Wed" / "no days". */
+    private fun daysSummary(): String {
+        val mask = Prefs.daysMask(this)
+        val chosen = (0 until 7).filter { ((mask shr weekdayBits[it]) and 1) == 1 }.map { weekdayShort[it] }
+        return when {
+            chosen.size == 7 -> "every day"
+            chosen.isEmpty() -> "no days"
+            else -> chosen.joinToString(", ")
+        }
+    }
+
     /** "Guarding 10 pm to 6 am, Mon, Tue, Wed." */
     private fun hoursSummary(): String {
         val from = Prefs.hoursFrom(this)
         val to = Prefs.hoursTo(this)
-        val mask = Prefs.daysMask(this)
-        val chosen = (0 until 7).filter { ((mask shr weekdayBits[it]) and 1) == 1 }.map { weekdayShort[it] }
-        val days = when {
-            chosen.size == 7 -> "every day"
-            chosen.isEmpty() -> "no days, so Pause stays quiet"
-            else -> chosen.joinToString(", ")
-        }
+        val days = daysSummary()
+        val dayText = if (days == "no days") "no days, so Pause stays quiet" else days
         val time = if (from == to) "all day" else "${hourName(from)} to ${hourName(to)}"
-        val nights = if (from > to && chosen.isNotEmpty()) " A night belongs to the day it starts on." else ""
-        return "Guarding $time, $days.$nights"
+        val nights = if (from > to && days != "no days") " A night belongs to the day it starts on." else ""
+        return "Guarding $time, $dayText.$nights"
     }
 
-    private fun buildApps(root: LinearLayout) {
-        val body = section(root, "Guarded apps", "Pause asks before these open.")
-        val on = Prefs.guarded(this)
-        for ((pkg, label) in Prefs.APPS) {
-            body.addTo(toggleRow(label, on.contains(pkg)) { checked ->
-                val s = Prefs.guarded(this).toMutableSet()
-                if (checked) s.add(pkg) else s.remove(pkg)
-                Prefs.setGuarded(this, s)
-            })
-            body.rule(1f, 0, Ui.HAIR)
-        }
+    private fun hoursRowValue(): String {
+        if (!Prefs.hoursOn(this)) return "Any time"
+        val from = Prefs.hoursFrom(this)
+        val to = Prefs.hoursTo(this)
+        return if (from == to) "All day" else "${hourName(from)} – ${hourName(to)}"
+    }
+
+    private fun hoursRowSummary(): String {
+        if (!Prefs.hoursOn(this)) return "Guard at any hour, every day."
+        return daysSummary().replaceFirstChar { it.uppercase() } + "."
     }
 
     // ---- keep running -------------------------------------------------------------------------
@@ -1047,22 +1458,13 @@ class MainActivity : Activity() {
 
     private fun setKeepOpen(open: Boolean) {
         keepBody.visibility = if (open) View.VISIBLE else View.GONE
-        keepArrow.text = if (open) "▴" else "▾"
+        keepRow.value.text = if (open) "Hide" else "Steps"
     }
 
     private fun buildKeepAlive(root: LinearLayout) {
-        root.rule(1f, 40, Ui.HAIR)
-
-        // folded away until it is needed; tap the heading to open it
-        val head = LinearLayout(this)
-        head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(0, dp(16), 0, dp(4))
-        head.addView(Ui.text(this, "Keep Pause running", 24f, Ui.INK, Ui.SERIF_BOLD), lp(0, wrap, 1f))
-        keepArrow = Ui.text(this, "▾", 20f, Ui.INK_SOFT, Ui.SERIF)
-        head.addView(keepArrow)
-        head.setOnClickListener { setKeepOpen(keepBody.visibility != View.VISIBLE) }
-        root.addTo(head)
+        // A row like the others; its steps stay folded away until it is tapped (or until something needs fixing).
+        keepRow = settingRow(root, "Keep Pause running", "Checking…", "Steps")
+        keepRow.view.setOnClickListener { setKeepOpen(keepBody.visibility != View.VISIBLE) }
 
         keepBody = LinearLayout(this)
         keepBody.orientation = LinearLayout.VERTICAL
@@ -1075,7 +1477,7 @@ class MainActivity : Activity() {
             14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC
         )
         deck.setLineSpacing(0f, 1.1f)
-        body.addTo(deck, 4)
+        body.addTo(deck, 12)
 
         batteryRow = Ui.text(this, "", 15f, Ui.INK, Ui.SERIF_BOLD)
         body.addTo(batteryRow, 18)
@@ -1100,11 +1502,24 @@ class MainActivity : Activity() {
                 "If it doesn't, open Pause again: the top of the page says whether Android switched the guard off.",
             null, null
         )
+        body.rule(1f, 16, Ui.HAIR)
     }
 
-    // ---- footer -------------------------------------------------------------------------------
+    // ---- preview ------------------------------------------------------------------------------
 
     private fun buildPreview(root: LinearLayout) {
+        val row = settingRow(root, "Preview the stop screen", "See it now, before it surprises you.", "")
+        row.view.setOnClickListener {
+            val s = PauseService.instance
+            if (s == null) {
+                Toast.makeText(this, "Turn the guard on first", Toast.LENGTH_SHORT).show()
+            } else {
+                s.previewNudge()
+                // If the phone blocks the full screen, the service finds out after a moment.
+                blockedBox.postDelayed({ refreshBlocked() }, 2300)
+            }
+        }
+
         // Shown only if the phone refused to open the full-screen stop screen from the background.
         blockedBox = LinearLayout(this)
         blockedBox.orientation = LinearLayout.VERTICAL
@@ -1126,18 +1541,7 @@ class MainActivity : Activity() {
                 ).show()
             }
         }, 12)
-        root.addTo(blockedBox, 24)
-
-        root.addTo(Ui.button(this, "Preview the stop screen", false) {
-            val s = PauseService.instance
-            if (s == null) {
-                Toast.makeText(this, "Turn the guard on first", Toast.LENGTH_SHORT).show()
-            } else {
-                s.previewNudge()
-                // If the phone blocks the full screen, the service finds out after a moment.
-                blockedBox.postDelayed({ refreshBlocked() }, 2300)
-            }
-        }, 24)
+        root.addTo(blockedBox, 14)
     }
 
     // ---- refreshers ---------------------------------------------------------------------------
@@ -1148,19 +1552,45 @@ class MainActivity : Activity() {
             .any { it.resolveInfo.serviceInfo.packageName == packageName }
     }
 
+    private fun guardedList(): List<String> {
+        val on = Prefs.guarded(this)
+        return Prefs.APPS.filter { on.contains(it.first) }.map { it.second }
+    }
+
+    private fun joinNames(names: List<String>): String = when (names.size) {
+        0 -> ""
+        1 -> names[0]
+        else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+    }
+
     private fun refreshStatus() {
         val on = serviceEnabled()
+        val active = Prefs.guardActiveNow(this)
+        val names = guardedList()
+
         // "Resting": the guard is on but your guard hours say it should stay quiet right now.
-        statusWord.text = if (!on) "Off" else if (Prefs.guardActiveNow(this)) "On duty" else "Resting"
+        statusWord.text = if (!on) "Off" else if (active) "On duty" else "Resting"
         statusWord.setTextColor(if (on) Ui.INK_SOFT else Ui.RED)
-        statusSub.text = if (Prefs.guardWasOn(this)) {
-            "Android switched the guard off in the background. Turn it back on, then open " +
-                "“Keep Pause running” below."
-        } else {
-            "The guard is off, so Instagram opens without a question. Switch it on when you want it back."
+
+        heroTitle.text = if (!on) "Off." else if (active) "On duty." else "Resting."
+        heroTitle.setTextColor(if (on) Ui.INK else Ui.RED)
+        val opens = if (names.size == 1) "opens" else "open"
+        heroSub.text = when {
+            !on && Prefs.guardWasOn(this) ->
+                "Android switched the guard off in the background. Turn it back on, then open " +
+                    "“Keep Pause running” below."
+            !on -> "Your guarded apps open without a question. Switch the guard on when you want it back."
+            names.isEmpty() -> "No app is guarded yet. Choose some in Settings."
+            !active -> "Outside your guard hours, so your apps open freely."
+            else -> "A question comes before ${joinNames(names)} $opens."
         }
         payLink.visibility = if (on) View.VISIBLE else View.GONE
         statusBox.visibility = if (on) View.GONE else View.VISIBLE
+        appsRow.value.text = when (names.size) {
+            0 -> "None"
+            1 -> names[0]
+            else -> "${names.size} apps"
+        }
     }
 
     private fun refreshKeepAlive() {
@@ -1168,23 +1598,94 @@ class MainActivity : Activity() {
         batteryRow.text = if (ok) "✓  Battery: unrestricted" else "!  Android still limits Pause in the background"
         batteryRow.setTextColor(if (ok) Ui.INK else Ui.RED)
         batteryBtn.visibility = if (ok) View.GONE else View.VISIBLE
+        keepRow.summary?.text = if (ok) "Battery is unrestricted. Open the steps if it stops working." else "Android still limits Pause in the background."
+        keepRow.summary?.setTextColor(if (ok) Ui.INK_SOFT else Ui.RED)
         // Open the section on its own when something there needs fixing.
         if (!ok || (Prefs.guardWasOn(this) && !serviceEnabled())) setKeepOpen(true)
     }
 
+    /** Today on the front page: the big number, a few small ones, the day by the hour, and any limits. */
     private fun refreshStats() {
+        // A greeting only in the morning (from 4 until 9); no greeting the rest of the day.
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        greeting.visibility = if (hour in 4..8) View.VISIBLE else View.GONE
+
         val t = Prefs.today(this)
+        val y = Prefs.sum(Prefs.lastDays(this, 1, 1))
         todayBox.removeAllViews()
-        todayBox.addView(
+        addTonight(todayBox)
+
+        todayBox.addTo(Ui.text(this, Ui.duration(t.ms), 46f, Ui.INK, Ui.SERIF_BOLD))
+        todayBox.addTo(Ui.text(this, "in your guarded apps today", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 0)
+        if (y.ms > 0L) {
+            val diff = t.ms - y.ms
+            val msg: String
+            val tone: Int
+            if (Math.abs(diff) < 30_000L) {
+                msg = "About the same as yesterday"
+                tone = Ui.INK_SOFT
+            } else if (diff < 0L) {
+                msg = "${Ui.duration(-diff)} less than yesterday"
+                tone = Ui.INK
+            } else {
+                msg = "${Ui.duration(diff)} more than yesterday"
+                tone = Ui.RED
+            }
+            todayBox.addTo(Ui.text(this, msg, 15f, tone, Ui.SERIF_ITALIC), 2)
+        }
+
+        val streak = Prefs.streak(this)
+        todayBox.addTo(
             tileRow(
                 listOf(
-                    Pair(Ui.duration(t.ms, true), "in guarded apps"),
                     Pair(t.checkIns.toString(), "check-ins"),
-                    Pair(t.turnedBack.toString(), "turned back")
+                    Pair(t.turnedBack.toString(), "turned back"),
+                    Pair(streak[0].toString(), "day streak")
                 )
             ),
-            lp(match, wrap)
+            18
         )
+        val answered = t.met + t.notMet
+        if (answered > 0) {
+            todayBox.addTo(
+                Ui.text(this, "Got what you came for ${t.met} of $answered times today", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 10
+            )
+        }
+
+        val chart = BarChart(this)
+        chart.set(t.hours.toList(), hourLabels(), Calendar.getInstance().get(Calendar.HOUR_OF_DAY), false)
+        todayBox.addTo(chart, 18, match, dp(100))
+
+        // Daily limit: how much of it each guarded app has used.
+        val limit = Prefs.dailyLimitMin(this)
+        if (limit > 0) {
+            val limitMs = limit * 60_000L
+            todayBox.addTo(Ui.label(this, "Daily limit"), 24)
+            val on = Prefs.guarded(this)
+            for ((pkg, label) in Prefs.APPS) {
+                if (!on.contains(pkg)) continue
+                val used = t.apps[pkg] ?: 0L
+                val over = used >= limitMs
+                val head = LinearLayout(this)
+                head.orientation = LinearLayout.HORIZONTAL
+                head.addView(Ui.text(this, label, 15f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
+                head.addView(
+                    Ui.text(
+                        this, if (over) "Used up" else "${Ui.duration(used)} of $limit min", 15f,
+                        if (over) Ui.RED else Ui.INK_SOFT, Ui.SERIF_ITALIC
+                    )
+                )
+                todayBox.addTo(head, 12)
+                val bar = SplitBar(this)
+                bar.set(
+                    listOf(
+                        Pair(minOf(used, limitMs), if (over) Ui.RED else Ui.INK),
+                        Pair((limitMs - used).coerceAtLeast(0L), Ui.HAIR)
+                    )
+                )
+                todayBox.addTo(bar, 6, match, dp(5))
+            }
+        }
         renderStats()
     }
 

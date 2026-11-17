@@ -3,6 +3,7 @@ package com.pause.app
 import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Paint
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
@@ -273,9 +274,13 @@ class NudgeView(
     spentMs: Long,
     private val holdSeconds: Int,
     topPadPx: Int,
-    private val onClose: () -> Unit,
+    private val onClose: (Int) -> Unit, // your answer to "did you do what you came for?" (Prefs.INTENT_*), or 0
     private val onKeep: () -> Unit,
-    topLine: String? = null // replaces "N min in" (used when the daily limit is what stopped you)
+    topLine: String? = null, // replaces "N min in" (used when the daily limit is what stopped you)
+    private val askIntent: Boolean = false, // "I'm done" first asks whether you did what you came for
+    facts: List<String> = emptyList(), // a few lines about today, already chosen for this moment
+    week: List<String> = emptyList(), // the same for the last 7 days
+    song: String? = null // what is playing, for the Music tab (null: music is off)
 ) : FrameLayout(context) {
 
     private var holdLeft = holdSeconds
@@ -283,6 +288,7 @@ class NudgeView(
 
     private val hero = LinearLayout(context) // the quote and its mark
     private val rest = ArrayList<View>() // everything else, which fades in after the quote
+    private val actions = LinearLayout(context) // "I'm done" and "Keep scrolling", later the question
 
     private val tick: Runnable = object : Runnable {
         override fun run() {
@@ -336,6 +342,72 @@ class NudgeView(
             rest.add(taskView)
         }
 
+        // today in a few small lines, under a hairline (only the ones that matter right now)
+        // Small tabs: Today, Week and Music. A tab with nothing to show is left out.
+        val tabNames = ArrayList<String>()
+        if (facts.isNotEmpty()) tabNames.add("Today")
+        if (week.isNotEmpty()) tabNames.add("Week")
+        if (song != null) tabNames.add("Music")
+        if (tabNames.isNotEmpty()) {
+            val box = LinearLayout(context)
+            box.orientation = LinearLayout.VERTICAL
+            box.rule(1f, 0, Ui.NIGHT_HAIR)
+            val tabRow = LinearLayout(context)
+            tabRow.orientation = LinearLayout.HORIZONTAL
+            val panel = LinearLayout(context)
+            panel.orientation = LinearLayout.VERTICAL
+            val labels = ArrayList<TextView>()
+
+            fun show(name: String) {
+                labels.forEachIndexed { i, t ->
+                    val on = tabNames[i] == name
+                    t.setTextColor(if (on) Ui.PAPER else Ui.NIGHT_SOFT)
+                    t.paintFlags = if (on) (t.paintFlags or Paint.UNDERLINE_TEXT_FLAG) else (t.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv())
+                }
+                panel.removeAllViews()
+                when (name) {
+                    "Today", "Week" -> {
+                        val lines = if (name == "Today") facts else week
+                        lines.forEachIndexed { i, f ->
+                            panel.addTo(Ui.text(context, f, 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC), if (i == 0) 0 else 4)
+                        }
+                    }
+                    else -> {
+                        val title = Ui.text(context, song ?: "", 17f, Ui.PAPER, Ui.SERIF_BOLD)
+                        title.maxLines = 2
+                        title.ellipsize = TextUtils.TruncateAt.END
+                        panel.addTo(Ui.text(context, "Playing", 13f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC), 0)
+                        panel.addTo(title, 2)
+                        val toggle = Ui.text(
+                            context, if (MusicPlayer.paused) "Play" else "Pause", 15f, Ui.PAPER, Ui.SERIF_BOLD
+                        )
+                        toggle.background = Ui.box(context, Color.TRANSPARENT, Ui.NIGHT_SOFT, 1f)
+                        toggle.setPadding(d(20), d(8), d(20), d(8))
+                        toggle.setOnClickListener {
+                            val nowPaused = MusicPlayer.togglePause()
+                            toggle.text = if (nowPaused) "Play" else "Pause"
+                        }
+                        val lp = LinearLayout.LayoutParams(WRAP, WRAP)
+                        lp.topMargin = d(10)
+                        panel.addView(toggle, lp)
+                    }
+                }
+            }
+
+            for (name in tabNames) {
+                val t = Ui.label(context, name, Ui.NIGHT_SOFT, 12f)
+                t.setPadding(0, d(10), d(22), d(10))
+                t.setOnClickListener { show(name) }
+                tabRow.addView(t)
+                labels.add(t)
+            }
+            box.addView(tabRow)
+            box.addView(panel)
+            show(tabNames[0])
+            col.addTo(box, 18)
+            rest.add(box)
+        }
+
         // just the word, quiet and centred; it should not compete with the quote
         val breatheWord = Ui.text(context, "breathe", 17f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
         breatheWord.gravity = Gravity.CENTER_HORIZONTAL
@@ -343,14 +415,19 @@ class NudgeView(
         col.addTo(breatheWord, 26)
         rest.add(breatheWord)
 
-        val doneBtn = Ui.button(context, "I'm done", true, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose() }
-        col.addTo(doneBtn, 22)
-        rest.add(doneBtn)
+        // Without a task (the stop screen that comes before the question) there is nothing to ask about.
+        val ask = askIntent && task.isNotBlank()
+        actions.orientation = LinearLayout.VERTICAL
+        val doneBtn = Ui.button(context, "I'm done", true, ink = Ui.PAPER, paper = Ui.NIGHT) {
+            if (ask) showQuestion() else onClose(Prefs.INTENT_NONE)
+        }
+        actions.addTo(doneBtn, 0)
         keepBtn = Ui.button(context, "Keep scrolling", false, ink = Ui.PAPER, paper = Ui.NIGHT) {
             if (holdLeft <= 0) onKeep()
         }
-        col.addTo(keepBtn, 10)
-        rest.add(keepBtn)
+        actions.addTo(keepBtn, 10)
+        col.addTo(actions, 22)
+        rest.add(actions)
         updateKeep()
 
         for (v in rest) v.alpha = 0f
@@ -361,6 +438,25 @@ class NudgeView(
         scroll.isVerticalScrollBarEnabled = false
         scroll.addView(col)
         addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    /** "I'm done" was tapped: swap the two buttons for one question. Either answer closes the app; Skip does too. */
+    private fun showQuestion() {
+        actions.removeAllViews()
+        val q = Ui.text(context, "Did you do what you came for?", 19f, Ui.PAPER, Ui.SERIF_BOLD)
+        q.gravity = Gravity.CENTER_HORIZONTAL
+        actions.addTo(q, 0)
+        actions.addTo(
+            Ui.button(context, "Yes", true, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose(Prefs.INTENT_MET) }, 14
+        )
+        actions.addTo(
+            Ui.button(context, "Not quite", false, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose(Prefs.INTENT_NOT) }, 10
+        )
+        val skip = Ui.text(context, "Skip", 15f, Ui.NIGHT_SOFT, Ui.SERIF)
+        skip.gravity = Gravity.CENTER_HORIZONTAL
+        skip.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 4))
+        skip.setOnClickListener { onClose(Prefs.INTENT_NONE) }
+        actions.addTo(skip, 4)
     }
 
     private fun updateKeep() {
@@ -396,7 +492,67 @@ class NudgeView(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP) onClose()
+            if (event.action == KeyEvent.ACTION_UP) onClose(Prefs.INTENT_NONE) // Back: close it, no question
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+/**
+ * Shown over the app when you tap Done on the timer: your task and one question. Yes or Not quite is one tap,
+ * and either one sends you home. Skip (or Back) goes home without answering.
+ */
+class AskView(
+    context: Context,
+    task: String,
+    private val onAnswer: (Int) -> Unit // Prefs.INTENT_MET, INTENT_NOT or INTENT_NONE
+) : FrameLayout(context) {
+
+    init {
+        setBackgroundColor(Color.parseColor("#B3151515"))
+        val d = { v: Int -> Ui.dp(context, v) }
+
+        val card = LinearLayout(context)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = Ui.box(context, Ui.PAPER, Ui.INK, 1f)
+        card.setPadding(d(22), d(20), d(22), d(10))
+
+        card.addView(Ui.label(context, "You came here to"), LinearLayout.LayoutParams(WRAP, WRAP))
+        val t = Ui.text(context, task, 22f, Ui.INK, Ui.SERIF_BOLD)
+        t.maxLines = 3
+        t.ellipsize = TextUtils.TruncateAt.END
+        card.addTo(t, 4)
+        card.addTo(Ui.text(context, "Did you do it?", 17f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 12)
+
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        val yes = Ui.button(context, "Yes", true) { onAnswer(Prefs.INTENT_MET) }
+        val no = Ui.button(context, "Not quite", false) { onAnswer(Prefs.INTENT_NOT) }
+        val yesLp = LinearLayout.LayoutParams(0, WRAP, 1f)
+        yesLp.rightMargin = d(5)
+        val noLp = LinearLayout.LayoutParams(0, WRAP, 1f)
+        noLp.leftMargin = d(5)
+        row.addView(yes, yesLp)
+        row.addView(no, noLp)
+        card.addTo(row, 16)
+
+        val skip = Ui.text(context, "Skip", 15f, Ui.INK_SOFT, Ui.SERIF)
+        skip.gravity = Gravity.CENTER_HORIZONTAL
+        skip.setPadding(0, d(12), 0, d(6))
+        skip.setOnClickListener { onAnswer(Prefs.INTENT_NONE) }
+        card.addTo(skip, 4)
+
+        val lp = FrameLayout.LayoutParams(MATCH, WRAP)
+        lp.gravity = Gravity.CENTER
+        lp.leftMargin = d(24)
+        lp.rightMargin = d(24)
+        addView(card, lp)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) onAnswer(Prefs.INTENT_NONE)
             return true
         }
         return super.dispatchKeyEvent(event)

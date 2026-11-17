@@ -21,6 +21,10 @@ class NudgeActivity : Activity() {
         const val EXTRA_SPENT = "spent"
         const val EXTRA_HOLD = "hold"
         const val EXTRA_TOP = "top"
+        const val EXTRA_ASK = "ask"
+        const val EXTRA_FACTS = "facts"
+        const val EXTRA_WEEK = "week"
+        const val EXTRA_SONG = "song"
 
         /** The one open stop screen, if any. */
         @Volatile
@@ -50,20 +54,25 @@ class NudgeActivity : Activity() {
             i.getLongExtra(EXTRA_SPENT, 0L),
             i.getIntExtra(EXTRA_HOLD, 0),
             Ui.dp(this, 16),
-            onClose = { choose(true) },
+            onClose = { answer -> choose(true, answer) },
             onKeep = { choose(false) },
-            topLine = i.getStringExtra(EXTRA_TOP)
+            topLine = i.getStringExtra(EXTRA_TOP),
+            askIntent = i.getBooleanExtra(EXTRA_ASK, false),
+            facts = i.getStringArrayListExtra(EXTRA_FACTS) ?: ArrayList<String>(),
+            week = i.getStringArrayListExtra(EXTRA_WEEK) ?: ArrayList<String>(),
+            song = i.getStringExtra(EXTRA_SONG)
         )
         setContentView(view)
         svc.onNudgeActivityUp()
     }
 
-    private fun choose(close: Boolean) {
+    /** [answer] is the reply to "did you do what you came for?" (Prefs.INTENT_*), only meaningful when closing. */
+    private fun choose(close: Boolean, answer: Int = Prefs.INTENT_NONE) {
         val s = PauseService.instance
         if (s == null) {
             finish()
         } else if (close) {
-            s.onNudgeClose()
+            s.onNudgeClose(answer)
         } else {
             s.onNudgeKeep()
         }

@@ -76,9 +76,20 @@ certainty. You do not need to uninstall:
 
 ## Customise (all inside the app)
 
-The app has five plain-text tabs along the bottom: **Home** (guard on/off, today's three numbers, the
-stop-screen preview and the keep-running steps), **Stats**, **Words**, **Music** and **Settings** (timing and
-guarded apps).
+The app has five tabs, drawn as small icons along the bottom: **Home** (a house), **Stats** (bars),
+**Words** (quote marks), **Music** (notes) and **Settings** (sliders). The open tab is inked in full with a
+thick line above it. TalkBack reads each tab's name aloud.
+
+- **Home** is laid out like a front page. The lead says what the guard is doing right now (On duty,
+  Resting or Off) and which apps it covers; below it are today's time, check-ins, turned-back count and
+  streak, the day hour by hour, and each app's progress toward your daily limit. "In brief" holds three
+  rows: preview the stop screen, keep Pause running (its status shows on the row; tap it for the steps),
+  and guarded apps. Once you have answered "did you do what you came for?" today, a line under the numbers
+  says how many times you got it.
+- **Settings** is a list of grouped rows. A row shows its current value; tap it and a small card opens with
+  the slider (or the hours and days), with a Done button. Groups: When it stops you, The wait, When you
+  finish (the "did you do it?" question), Limits, Guarded apps (each with its own icon in newsprint grey, a
+  letter if the app isn't installed) and The timer.
 
 - **Your words** – add or delete quotes. They show on the question screen and the stop screen.
 - **Your songs** – add as many songs as you like from your phone (select several at once). Tap the
@@ -115,6 +126,56 @@ guarded apps).
   opened a guarded app count as clean, and the run is counted from the first day Pause has numbers for
   (about four months at most). Today counts until you tap "Keep scrolling".
 
+## Greeting, tonight's reflection, widget, stop-screen tabs
+
+- **Greeting.** "Good morning" at the top of Home from 4 am until 9 am. The rest of the day, no greeting.
+- **Tonight's reflection.** From 9 pm until 4 am, Home and Stats open with the day in a few sentences: time
+  (compared with the day before), check-ins, times you kept scrolling, what you got done, your busiest hour,
+  your streak, and one line for tomorrow. After midnight it still talks about the day that just ended.
+- **Widget.** Long-press the home screen → Widgets → Pause. It shows today's time in your guarded apps,
+  your streak, check-ins, and either "did what you came for" or times kept scrolling. Tap it to open Pause.
+  It redraws when a number changes and about every half hour; it has no timer of its own.
+- **Stop-screen tabs.** Below your task: **Today** (the relevant lines), **Week** (the last 7 days) and
+  **Music** (what is playing, with Pause / Play). A tab with nothing to show is left out. The two stats tabs
+  follow the "Today on the stop screen" switch; the Music tab appears whenever music is on.
+
+## Today on the stop screen
+
+Under your task, below a hairline, the stop screen can show up to three small lines about today. Pause picks
+only the ones that bear on that moment, and shows nothing when none do:
+
+- **Time today.** With a daily limit: "Today: 38 min of 60 min in Instagram" (once there is a minute to show).
+  Without one, only when today holds more than this one stretch. Left out when the limit is what stopped you,
+  because the top line already says so.
+- **Did you do what you came for.** "Got what you came for 2 of 3 times today", once you have answered at
+  least once. Not shown on the stop screen that comes before the question screen, since there is no task yet.
+- **Keep scrolling.** If you have kept scrolling in this check-in: "You have kept scrolling twice since you
+  checked in". If not, and you have a streak of 2 days or more: "Tapping “Keep scrolling” ends your 5-day
+  streak". Otherwise, if you kept scrolling earlier today, how many times.
+
+Switch it off in Settings → When it stops you → *Today on the stop screen*. "Preview the stop screen" uses
+your real numbers for today, so it may show none.
+
+## Did you do what you came for?
+
+When a check-in ends on purpose, Pause asks one question: **did you do what you came for?**
+
+- **Done on the timer.** A card with your task covers the app: **Yes**, **Not quite** or **Skip**. Any of the
+  three sends you home. Back counts as Skip. The clock stops while the card is up.
+- **"I'm done" on the stop screen.** The two buttons turn into the same question. Back there still just closes
+  the app, no question.
+- **Not asked** when you simply leave the app, when the stop screen came before the question screen (daily
+  limit already used up, so there was no task), or when you switch it off: Settings → *When you finish* →
+  *Ask if I did it*. "Preview the stop screen" shows the question too, but its answer is not kept.
+
+The answers appear on **Stats → Reflection** for Today, 7 days and 30 days: one bold sentence ("You got what
+you came for 5 of 7 times in the last 7 days (71%)"), a few plain ones about what stands out (how long the two
+kinds of check-in ran, your best and hardest day, a task that keeps coming back as "not quite"), and for 7 and
+30 days a column of small squares per day (filled = got it, hollow = not quite). Recent check-ins carry a small
+"Got it" / "Not quite" tag, and Home shows today's tally. Only answered check-ins are scored; skipped ones are
+mentioned but not counted. The time and task sentences use the last 60 check-ins Pause keeps, so for 30 days
+they may cover fewer than the whole month.
+
 ## What the numbers on the Stats tab mean
 
 Every outcome has its own counter, so nothing is counted twice.
@@ -129,7 +190,8 @@ Every outcome has its own counter, so nothing is counted twice.
   came before the question (daily limit already used up) isn't a check-in, so it's counted only as
   "Stopped by your daily limit".
 - **Through the day / When you scroll** – minutes per hour, so you can see which hours get you.
-- **Recent check-ins** – the last eight, with the task, how long, and how each one ended.
+- **Reflection** – your answers to "did you do what you came for?" (see above).
+- **Recent check-ins** – the last eight, with the task, how long, how each one ended, and your answer if you gave one.
 
 Older versions counted "Never mind", "Close it" and "Done" together as "closed early", which is why that
 number could be bigger than the check-ins. It can't be split afterwards, so check-ins and time from before
@@ -160,11 +222,12 @@ Pause mistook for leaving. Tell me what it says.
 ## Files worth knowing
 
 - `PauseService.kt` – detects Instagram opening, runs the session, shows the screens
-- `Views.kt` – the question screen, the timer pill and the stop screen's layout
+- `Views.kt` – the question screen, the timer pill, the "did you do it?" card and the stop screen's layout
 - `NudgeActivity.kt` – the full-screen window that holds the stop screen
 - `PauseTileService.kt` – the Quick Settings tile that switches the guard off before you pay
 - `SongPartsActivity.kt` – choosing which parts of a song to play
 - `MusicPlayer.kt` – plays the song (or its parts) while the stop screen is up
 - `MainActivity.kt` – the main screen and its five tabs
-- `Charts.kt` – the plain bar chart and the split bar on the Stats tab
+- `Icons.kt` – the five tab icons, drawn in code (no image files)
+- `Charts.kt` – the plain bar chart, the split bar and the day-by-day squares on the Stats tab
 - `Prefs.kt` – default quotes and settings

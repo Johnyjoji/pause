@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
@@ -106,6 +107,17 @@ object Ui {
         return b
     }
 
+    /** Dims a view while a finger is on it, like a button. It never swallows the touch. */
+    fun press(v: View) {
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.alpha = 0.55f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.alpha = 1f
+            }
+            false
+        }
+    }
+
     /** A small On / Off switch. Tap to flip. */
     fun toggle(c: Context, on: Boolean, onChange: (Boolean) -> Unit): TextView {
         val t = TextView(c)
@@ -126,6 +138,7 @@ object Ui {
         t.setOnClickListener {
             state = !state
             paint()
+            t.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             onChange(state)
         }
         return t

@@ -62,6 +62,7 @@ class PauseService : AccessibilityService() {
     private var dragStartX = 0
     private var dragStartY = 0
     private var nudgeView: NudgeView? = null // only used by the overlay fallback of the stop screen
+    private var askView: AskView? = null // "did you do what you came for?", after Done on the timer
 
     // The stop screen is a full-screen Activity (NudgeActivity), so Instagram is covered and pauses.
     private var nudgeLaunching = false // asked for, not on screen yet
@@ -112,7 +113,7 @@ class PauseService : AccessibilityService() {
 
     /** After "Keep scrolling": Instagram is back in front, so bring the pill and the clock back. */
     private val restoreRunnable = Runnable {
-        if (inTarget && !nudgeUp()) {
+        if (inTarget && !nudgeUp() && askView == null) {
             if (sessionActive) {
                 if (fgStart == 0L) startClock()
                 showPill()
@@ -196,6 +197,7 @@ class PauseService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         removeGate()
         removePill()
+        removeAsk()
         removeNudge()
         if (receiverRegistered) {
             try {
@@ -304,7 +306,7 @@ class PauseService : AccessibilityService() {
         gateAlreadyCounted = false
     }
 
-    private fun overlaysShowing(): Boolean = gateView != null || pillView != null || nudgeUp()
+    private fun overlaysShowing(): Boolean = gateView != null || pillView != null || askView != null || nudgeUp()
 
     /** True while the stop screen is on its way up, or on screen (as the Activity or as the fallback overlay). */
     private fun nudgeUp(): Boolean {
@@ -438,6 +440,7 @@ class PauseService : AccessibilityService() {
         handler.removeCallbacks(restoreRunnable)
         removeGate()
         removePill()
+        removeAsk()
         removeNudge()
     }
 
@@ -551,11 +554,17 @@ class PauseService : AccessibilityService() {
         } else {
             null
         }
-        val args = NudgeArgs(task, quote.text, spent, hold, top)
+        // "I'm done" asks whether you did what you came for. The preview shows it too (the answer is not kept).
+        val facts = if (Prefs.showFacts(this)) stopFacts(atOpen, limitHit, spent) else emptyList<String>()
+        val showStats = Prefs.showFacts(this)
+        val week = if (showStats) weekFacts() else emptyList<String>()
+        val song = Prefs.songFor(this, quote)
+        // The Music tab: what is playing (nothing when music is switched off in the app).
+        val songName: String? = if (Prefs.musicEnabled(this)) (song?.name ?: "The built-in calm loop") else null
+        val args = NudgeArgs(task, quote.text, spent, hold, top, Prefs.askIntent(this), facts, week, songName)
 
         nudgeArgs = args
         nudgeIsPreview = preview
-        val song = Prefs.songFor(this, quote)
         MusicPlayer.start(this, song?.uri, parts = song?.parts ?: emptyList())
         if (!preview) removePill() // the pill would sit on top of the stop screen
 
@@ -571,6 +580,10 @@ class PauseService : AccessibilityService() {
         i.putExtra(NudgeActivity.EXTRA_SPENT, args.spent)
         i.putExtra(NudgeActivity.EXTRA_HOLD, args.hold)
         if (args.top != null) i.putExtra(NudgeActivity.EXTRA_TOP, args.top)
+        i.putExtra(NudgeActivity.EXTRA_ASK, args.ask)
+        i.putStringArrayListExtra(NudgeActivity.EXTRA_FACTS, ArrayList<String>(args.facts))
+        i.putStringArrayListExtra(NudgeActivity.EXTRA_WEEK, ArrayList<String>(args.week))
+        if (args.song != null) i.putExtra(NudgeActivity.EXTRA_SONG, args.song)
         try {
             startActivity(i)
             handler.removeCallbacks(launchCheck)
@@ -582,6 +595,66 @@ class PauseService : AccessibilityService() {
         }
     }
 
+    /** The stop screen's Week tab: the last 7 days in a few lines (nothing when there is nothing to say). */
+    private fun weekFacts(): List<String> {
+        val out = ArrayList<String>()
+        val w = Prefs.sum(Prefs.lastDays(this, 7))
+        if (w.ms >= 60_000L) {
+            out.add("${Ui.duration(w.ms)} in your guarded apps, about ${Ui.duration(w.ms / 7)} a day")
+        }
+        if (w.nudges > 0) {
+            out.add("Stop screen ${w.nudges} times: you closed it ${w.closed}, kept scrolling ${w.kept}")
+        }
+        val answered = w.met + w.notMet
+        if (answered > 0) out.add("Got what you came for ${w.met} of $answered times")
+        val s = Prefs.streak(this)
+        if (s[1] >= 2) out.add("Streak: ${s[0]} ${if (s[0] == 1) "day" else "days"} now, ${s[1]} at best")
+        return out
+    }
+
+    /**
+     * A few lines about today for the stop screen, and only the ones that bear on this moment:
+     *  - time today (against your daily limit if there is one; when the limit is what stopped you, the top line
+     *    already says so, and without a limit only when today holds more than this one stretch),
+     *  - how many of today's check-ins you got what you came for (not before the question screen: no task yet),
+     *  - the streak "Keep scrolling" would end, or how often you have already kept scrolling.
+     * Nothing relevant means no lines at all.
+     */
+    private fun stopFacts(atOpen: Boolean, limitHit: Boolean, spentMs: Long): List<String> {
+        val out = ArrayList<String>()
+        val t = Prefs.today(this)
+        val pkg = targetPkg
+        val where = if (pkg != null) labelFor(pkg) else "your guarded apps"
+        val used = if (pkg != null) usedTodayMs(pkg) else t.ms
+        val limit = Prefs.dailyLimitMin(this)
+
+        if (!limitHit) {
+            if (limit > 0) {
+                if (used >= 60_000L) out.add("Today: ${Ui.duration(used)} of $limit min in $where")
+            } else if (used >= spentMs + 60_000L) {
+                out.add("Today: ${Ui.duration(used)} in $where")
+            }
+        }
+
+        val answered = t.met + t.notMet
+        if (!atOpen && answered > 0) out.add("Got what you came for ${t.met} of $answered times today")
+
+        val keptNow = if (sessionActive) sessionKept else 0
+        val run = Prefs.streak(this)[0]
+        if (keptNow == 1) {
+            out.add("You have kept scrolling once since you checked in")
+        } else if (keptNow > 1) {
+            out.add("You have kept scrolling $keptNow times since you checked in")
+        } else if (t.kept == 0 && run >= 2) {
+            out.add("Tapping “Keep scrolling” ends your $run-day streak")
+        } else if (t.kept == 1) {
+            out.add("You have kept scrolling once today")
+        } else if (t.kept > 1) {
+            out.add("You have kept scrolling ${t.kept} times today")
+        }
+        return out
+    }
+
     /** The old way: a screen drawn over Instagram. It works everywhere but cannot pause the reel. */
     private fun showNudgeOverlay() {
         val args = nudgeArgs ?: return
@@ -589,17 +662,21 @@ class PauseService : AccessibilityService() {
         val v = NudgeView(
             this, args.task, args.quote, args.spent, args.hold,
             statusBarHeight() + Ui.dp(this, 10),
-            onClose = { onNudgeClose() },
+            onClose = { answer -> onNudgeClose(answer) },
             onKeep = { onNudgeKeep() },
-            topLine = args.top
+            topLine = args.top,
+            askIntent = args.ask,
+            facts = args.facts,
+            week = args.week,
+            song = args.song
         )
         nudgeView = v
         addOverlay(v, full = true)
     }
 
-    /** "Close it — I'm done" on the stop screen (either kind). */
-    fun onNudgeClose() {
-        if (nudgeIsPreview) removeNudge() else exitApp(Prefs.END_CLOSED)
+    /** "I'm done" on the stop screen (either kind). [answer] is the reply to "did you do what you came for?". */
+    fun onNudgeClose(answer: Int = Prefs.INTENT_NONE) {
+        if (nudgeIsPreview) removeNudge() else exitApp(Prefs.END_CLOSED, answer)
     }
 
     /** "Keep scrolling" on the stop screen (either kind). */
@@ -657,14 +734,37 @@ class PauseService : AccessibilityService() {
         goHome()
     }
 
-    /** "Close it" on the stop screen ([how] = END_CLOSED), or "Done" on the pill (END_DONE). */
-    private fun exitApp(how: String) {
+    /**
+     * "I'm done" on the stop screen ([how] = END_CLOSED), or "Done" on the pill (END_DONE). [answer] is what you
+     * said to "did you do what you came for?" (Prefs.INTENT_*), which is saved with the check-in.
+     */
+    private fun exitApp(how: String, answer: Int = Prefs.INTENT_NONE) {
         // Ask for Home first and keep the stop screen up a moment longer, so Instagram never shows (and
         // never starts playing) in the gap between the stop screen closing and the home screen arriving.
         goHome()
         removeNudge(finishDelayMs = 600)
         onLeave() // banks the time spent
-        endSession(how)
+        endSession(how, answer)
+    }
+
+    /** "Done" on the timer: ask whether you did what you came for, unless that is switched off. */
+    private fun onPillDone() {
+        if (askView != null) return
+        val task = sessionTask
+        if (!Prefs.askIntent(this) || task.isNullOrBlank()) {
+            exitApp(Prefs.END_DONE)
+            return
+        }
+        // The question covers the app, so the time on it is not time spent scrolling, and no stop screen
+        // should come up over it.
+        pauseClock()
+        handler.removeCallbacks(nudgeRunnable)
+        handler.removeCallbacks(tickRunnable)
+        removePill()
+        ignoreOwnUntil = SystemClock.elapsedRealtime() + 1500
+        val v = AskView(this, task) { answer -> exitApp(Prefs.END_DONE, answer) }
+        askView = v
+        addOverlay(v, full = true)
     }
 
     private fun goHome() {
@@ -673,14 +773,15 @@ class PauseService : AccessibilityService() {
     }
 
     /** Ends the check-in. [how] says why; "left" is the default (you went away and the grace time ran out). */
-    private fun endSession(how: String = Prefs.END_LEFT) {
+    private fun endSession(how: String = Prefs.END_LEFT, answer: Int = Prefs.INTENT_NONE) {
         if (sessionActive) {
             Prefs.statEnded(this, how)
+            if (answer != Prefs.INTENT_NONE) Prefs.statIntent(this, answer)
             Prefs.logVisit(
                 this,
                 Visit(
                     sessionStartWall, sessionTask ?: "", sessionPkg ?: "", fgTotalMs(),
-                    sessionNudges, sessionKept, how
+                    sessionNudges, sessionKept, how, answer
                 )
             )
         }
@@ -694,6 +795,7 @@ class PauseService : AccessibilityService() {
         handler.removeCallbacks(restoreRunnable)
         removeGate()
         removePill()
+        removeAsk()
         removeNudge()
     }
 
@@ -709,7 +811,7 @@ class PauseService : AccessibilityService() {
         val maxLabel = (resources.displayMetrics.widthPixels * 0.46f).toInt()
         val v = PillView(
             this, maxLabel,
-            onDone = { exitApp(Prefs.END_DONE) },
+            onDone = { onPillDone() },
             onDragStart = { pillDragStart() },
             onDragBy = { dx, dy -> pillDragBy(dx, dy) },
             onDragEnd = { pillDragEnd() }
@@ -812,6 +914,12 @@ class PauseService : AccessibilityService() {
         removeOverlay(v)
     }
 
+    private fun removeAsk() {
+        val v = askView
+        askView = null
+        removeOverlay(v)
+    }
+
     /**
      * Closes the stop screen, whichever kind is up (Activity, fallback overlay, or still launching), and
      * stops the music. [finishDelayMs] keeps the Activity up a little longer (used when going Home).
@@ -851,4 +959,8 @@ class PauseService : AccessibilityService() {
 }
 
 /** What the stop screen shows. Kept so the overlay fallback can show the same thing. */
-private class NudgeArgs(val task: String, val quote: String, val spent: Long, val hold: Int, val top: String? = null)
+private class NudgeArgs(
+    val task: String, val quote: String, val spent: Long, val hold: Int,
+    val top: String? = null, val ask: Boolean = false, val facts: List<String> = emptyList(),
+    val week: List<String> = emptyList(), val song: String? = null
+)

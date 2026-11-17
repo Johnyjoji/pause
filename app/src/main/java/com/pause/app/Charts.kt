@@ -102,6 +102,96 @@ class BarChart(context: Context) : View(context) {
     }
 }
 
+/**
+ * One column per day, built from small squares: a filled square for each check-in where you got what you came
+ * for, a hollow one for each "not quite". Days without an answer stay empty. Give it an explicit height.
+ */
+class IntentChart(context: Context) : View(context) {
+
+    private var yes: List<Int> = emptyList()
+    private var no: List<Int> = emptyList()
+    private var labels: List<String> = emptyList()
+    private var mark = -1
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val basePaint = Paint()
+
+    init {
+        fill.style = Paint.Style.FILL
+        fill.color = Ui.INK
+        line.style = Paint.Style.STROKE
+        line.color = Ui.INK
+        line.strokeWidth = Ui.px(context, 1.4f).toFloat().coerceAtLeast(1f)
+        textPaint.typeface = Ui.SERIF
+        textPaint.textAlign = Paint.Align.CENTER
+        basePaint.color = Ui.INK
+        basePaint.strokeWidth = Ui.px(context, 1f).toFloat().coerceAtLeast(1f)
+    }
+
+    private fun sp(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
+    private fun dpf(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
+
+    /** [yes] and [no] are counts per day, [labels] has one entry per day ("" for none), [mark] is today's index or -1. */
+    fun set(yes: List<Int>, no: List<Int>, labels: List<String>, mark: Int) {
+        this.yes = yes
+        this.no = no
+        this.labels = labels
+        this.mark = mark
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val n = yes.size
+        if (n == 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val textSize = sp(11f)
+        val bottom = h - textSize * 1.7f
+        val top = dpf(4f)
+
+        canvas.drawLine(0f, bottom, w, bottom, basePaint)
+
+        var most = 1
+        for (i in 0 until n) {
+            val total = yes[i] + (if (i < no.size) no[i] else 0)
+            if (total > most) most = total
+        }
+        val slot = w / n
+        val gap = if (n > 12) dpf(2f) else dpf(4f)
+        val side = minOf(slot - gap, (bottom - top) / most - gap, dpf(20f)).coerceAtLeast(dpf(3f))
+        val half = line.strokeWidth / 2f
+
+        for (i in 0 until n) {
+            val x0 = i * slot + (slot - side) / 2f
+            val ys = yes[i]
+            val ns = if (i < no.size) no[i] else 0
+            for (k in 0 until ys + ns) {
+                val sTop = bottom - gap - (k + 1) * side - k * gap
+                if (k < ys) {
+                    canvas.drawRect(x0, sTop, x0 + side, sTop + side, fill)
+                } else {
+                    canvas.drawRect(x0 + half, sTop + half, x0 + side - half, sTop + side - half, line)
+                }
+            }
+
+            val label = if (i < labels.size) labels[i] else ""
+            if (label.isNotEmpty()) {
+                textPaint.textSize = textSize
+                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                val halfW = textPaint.measureText(label) / 2f
+                val centre = i * slot + slot / 2f
+                val cx = if (w - halfW >= halfW) centre.coerceIn(halfW, w - halfW) else centre
+                canvas.drawText(label, cx, h - textSize * 0.35f, textPaint)
+            }
+        }
+    }
+}
+
 /** One flat bar cut into proportional pieces, each with its own colour. Give it an explicit height. */
 class SplitBar(context: Context) : View(context) {
 
