@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#F3EEE2</color>
-    <color name="ink">#151515</color>
-    <color name="night">#141414</color>
-    <color name="ic_launcher_background">#151515</color>
+    <color name="paper">#F6F4EE</color>
+    <color name="ink">#344B3F</color>
+    <color name="night">#18231E</color>
+    <color name="ic_launcher_background">#344B3F</color>
 </resources>

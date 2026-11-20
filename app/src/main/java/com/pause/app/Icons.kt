@@ -8,9 +8,9 @@ import android.graphics.RectF
 import android.view.View
 
 /**
- * The five tab icons, drawn with a pen on a 24 x 24 grid: thin ink lines with round ends, a few solid
- * dots where a printed icon would have them. Nothing to download and no image files. The chosen tab is
- * drawn in full ink with a slightly heavier line; the others are lighter.
+ * The five tab icons, drawn with a pen on a 24 x 24 grid: thin lines with round ends, a few solid
+ * dots. Nothing to download and no image files. The chosen tab is drawn in the primary green with a
+ * slightly heavier line; the others are softer grey-green.
  *
  * Give it an explicit size when you add it to a layout.
  */
@@ -50,7 +50,8 @@ class TabIcon(context: Context, private val kind: Int) : View(context) {
         val unit = minOf(width, height) / 24f
         if (unit <= 0f) return
 
-        val color = if (chosen) Ui.INK else Ui.HINT
+        knob.color = if (chosen) Ui.PRIMARY_SOFT else Ui.PAPER
+        val color = if (chosen) Ui.PRIMARY else Ui.INK_SOFT
         line.color = color
         line.strokeWidth = if (chosen) 1.9f else 1.5f
         solid.color = color

@@ -75,12 +75,12 @@ class SongPartsActivity : Activity() {
         root.setPadding(dp(24), dp(20), dp(24), dp(48))
         scroll.addView(root)
 
-        val back = Ui.text(this, "‹  Back", 15f, Ui.INK_SOFT, Ui.SERIF)
+        val back = Ui.text(this, "‹  Back", 15f, Ui.INK_SOFT, Ui.SANS)
         back.setPadding(0, dp(8), dp(16), dp(8))
         back.setOnClickListener { finish() }
         root.addTo(back, 0, wrap)
 
-        val title = Ui.text(this, song.name, 28f, Ui.INK, Ui.SERIF_BOLD)
+        val title = Ui.text(this, song.name, 28f, Ui.INK, Ui.SANS_BOLD)
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         root.addTo(title, 14)
@@ -89,7 +89,7 @@ class SongPartsActivity : Activity() {
             this,
             "Choose the parts of this song to play on the stop screen. With none chosen, the whole song plays. " +
                 "With several, they play one after another, then start over.",
-            14.5f, Ui.INK_SOFT, Ui.SERIF_ITALIC
+            14.5f, Ui.INK_SOFT, Ui.SANS
         )
         deck.setLineSpacing(0f, 1.1f)
         root.addTo(deck, 8)
@@ -100,7 +100,7 @@ class SongPartsActivity : Activity() {
             root.addTo(
                 Ui.text(
                     this, "Pause couldn't read how long this song is, so it can only play in full.",
-                    15f, Ui.RED, Ui.SERIF
+                    15f, Ui.RED, Ui.SANS
                 ), 28
             )
             setContentView(scroll)
@@ -112,8 +112,8 @@ class SongPartsActivity : Activity() {
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(Ui.text(this, "Your parts", 22f, Ui.INK, Ui.SERIF_BOLD), lp(0, wrap, 1f))
-        allLink = Ui.text(this, "Play all", 14f, Ui.INK, Ui.SERIF)
+        head.addView(Ui.text(this, "Your parts", 22f, Ui.INK, Ui.SANS_BOLD), lp(0, wrap, 1f))
+        allLink = Ui.text(this, "Play all", 14f, Ui.INK, Ui.SANS)
         allLink.setPadding(dp(12), dp(8), 0, dp(8))
         allLink.setOnClickListener { togglePlay("all", song.parts) }
         head.addView(allLink)
@@ -125,7 +125,7 @@ class SongPartsActivity : Activity() {
 
         // ---- add a part --------------------------------------------------------------------
         root.rule(1f, 32, Ui.HAIR)
-        root.addTo(Ui.text(this, "Add a part", 22f, Ui.INK, Ui.SERIF_BOLD), 16)
+        root.addTo(Ui.text(this, "Add a part", 22f, Ui.INK, Ui.SANS_BOLD), 16)
 
         endSec = minOf(maxSec, DEFAULT_LEN)
 
@@ -134,7 +134,7 @@ class SongPartsActivity : Activity() {
         endTime = adjustRow(root, "Ends at", { setEnd(endSec - 1) }, { setEnd(endSec + 1) }, 14)
         endBar = slider(root) { setEnd(it) }
 
-        lenText = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+        lenText = Ui.text(this, "", 14f, Ui.INK_SOFT, Ui.SANS)
         root.addTo(lenText, 10)
 
         val buttons = LinearLayout(this)
@@ -168,14 +168,14 @@ class SongPartsActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.addView(Ui.text(this, label, 16f, Ui.INK, Ui.SERIF), lp(0, wrap, 1f))
-        val time = Ui.text(this, "0:00", 17f, Ui.INK, Ui.SERIF_BOLD)
+        row.addView(Ui.text(this, label, 16f, Ui.INK, Ui.SANS), lp(0, wrap, 1f))
+        val time = Ui.text(this, "0:00", 17f, Ui.INK, Ui.SANS_BOLD)
         row.addView(time)
-        val m = Ui.text(this, "−1s", 14f, Ui.INK_SOFT, Ui.SERIF)
+        val m = Ui.text(this, "−1s", 14f, Ui.INK_SOFT, Ui.SANS)
         m.setPadding(dp(14), dp(8), dp(6), dp(8))
         m.setOnClickListener { minus() }
         row.addView(m)
-        val p = Ui.text(this, "+1s", 14f, Ui.INK_SOFT, Ui.SERIF)
+        val p = Ui.text(this, "+1s", 14f, Ui.INK_SOFT, Ui.SANS)
         p.setPadding(dp(6), dp(8), 0, dp(8))
         p.setOnClickListener { plus() }
         row.addView(p)
@@ -250,7 +250,7 @@ class SongPartsActivity : Activity() {
 
         if (song.parts.isEmpty()) {
             partList.addTo(
-                Ui.text(this, "None yet. The whole song plays.", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 6
+                Ui.text(this, "None yet. The whole song plays.", 15f, Ui.INK_SOFT, Ui.SANS), 6
             )
             return
         }
@@ -261,18 +261,18 @@ class SongPartsActivity : Activity() {
             row.setPadding(0, dp(4), 0, dp(4))
 
             val key = "p$i"
-            val play = Ui.text(this, if (playingKey == key) "■" else "▶︎", 18f, Ui.INK, Ui.SERIF_BOLD)
+            val play = Ui.text(this, if (playingKey == key) "■" else "▶︎", 18f, Ui.INK, Ui.SANS_BOLD)
             play.gravity = Gravity.CENTER
             play.setPadding(dp(2), dp(10), dp(16), dp(10))
             play.setOnClickListener { togglePlay(key, listOf(p)) }
             row.addView(play)
 
-            val range = Ui.text(this, "${Ui.clock(p.startMs)} – ${Ui.clock(p.endMs)}", 16f, Ui.INK, Ui.SERIF)
+            val range = Ui.text(this, "${Ui.clock(p.startMs)} – ${Ui.clock(p.endMs)}", 16f, Ui.INK, Ui.SANS)
             row.addView(range)
-            val len = Ui.text(this, "   ${Ui.clock(p.endMs - p.startMs)}", 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
+            val len = Ui.text(this, "   ${Ui.clock(p.endMs - p.startMs)}", 14f, Ui.INK_SOFT, Ui.SANS)
             row.addView(len, lp(0, wrap, 1f))
 
-            val del = Ui.text(this, "Remove", 13.5f, Ui.RED, Ui.SERIF)
+            val del = Ui.text(this, "Remove", 13.5f, Ui.RED, Ui.SANS)
             del.setPadding(dp(12), dp(10), 0, dp(10))
             del.setOnClickListener {
                 stopPreview()

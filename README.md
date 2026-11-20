@@ -231,3 +231,16 @@ Pause mistook for leaving. Tell me what it says.
 - `Icons.kt` – the five tab icons, drawn in code (no image files)
 - `Charts.kt` – the plain bar chart, the split bar and the day-by-day squares on the Stats tab
 - `Prefs.kt` – default quotes and settings
+
+## v2.0 — Warm Modern Editorial redesign
+
+A visual and layout redesign only. Features, settings, counters, timers, preference keys and the
+AccessibilityService handling are unchanged.
+
+- Ivory/sage/terracotta palette, sans-serif UI, serif only for quotes; rounded cards and buttons.
+- Bottom navigation: Home, Insights (was Stats), Quotes (was Words), Music, Settings — icon plus label.
+- Top bar with a status dot and word (On duty / Resting / Off).
+- Home: status card, "Today at a glance", "Tonight's reflection" (9 pm–4 am), quick actions.
+- Settings groups renamed: Stop screen, The wait, Check-in, Limits and schedule, Guarded apps, Timer pill.
+- Restyled question screen, timer pill, stop screen (tabs panel), ask card and home-screen widget.
+- Layout follows common app patterns: Settings, Quick actions, Quotes and Music are grouped lists inside rounded cards with small headings above them.

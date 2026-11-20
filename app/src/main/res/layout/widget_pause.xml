@@ -10,21 +10,21 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="sans-serif-condensed"
+        android:fontFamily="sans-serif-medium"
         android:letterSpacing="0.12"
         android:text="PAUSE  ·  TODAY"
-        android:textColor="#55524A"
+        android:textColor="#5F685F"
         android:textSize="11sp"
-        android:textStyle="bold" />
+        android:textStyle="normal" />
 
     <TextView
         android:id="@+id/w_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="serif"
+        android:fontFamily="sans-serif"
         android:includeFontPadding="false"
         android:text="0m"
-        android:textColor="#151515"
+        android:textColor="#202923"
         android:textSize="34sp"
         android:textStyle="bold" />
 
@@ -32,11 +32,11 @@
         android:id="@+id/w_caption"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="serif"
+        android:fontFamily="sans-serif"
         android:text="in your guarded apps"
-        android:textColor="#55524A"
+        android:textColor="#5F685F"
         android:textSize="13sp"
-        android:textStyle="italic" />
+        android:textStyle="normal" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -54,9 +54,9 @@
                 android:id="@+id/w_n1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="0"
-                android:textColor="#151515"
+                android:textColor="#202923"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -64,11 +64,11 @@
                 android:id="@+id/w_c1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="day streak"
-                android:textColor="#55524A"
+                android:textColor="#5F685F"
                 android:textSize="12sp"
-                android:textStyle="italic" />
+                android:textStyle="normal" />
         </LinearLayout>
 
         <LinearLayout
@@ -81,9 +81,9 @@
                 android:id="@+id/w_n2"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="0"
-                android:textColor="#151515"
+                android:textColor="#202923"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -91,11 +91,11 @@
                 android:id="@+id/w_c2"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="check-ins"
-                android:textColor="#55524A"
+                android:textColor="#5F685F"
                 android:textSize="12sp"
-                android:textStyle="italic" />
+                android:textStyle="normal" />
         </LinearLayout>
 
         <LinearLayout
@@ -108,9 +108,9 @@
                 android:id="@+id/w_n3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="0"
-                android:textColor="#151515"
+                android:textColor="#202923"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -118,11 +118,11 @@
                 android:id="@+id/w_c3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif"
                 android:text="kept scrolling"
-                android:textColor="#55524A"
+                android:textColor="#5F685F"
                 android:textSize="12sp"
-                android:textStyle="italic" />
+                android:textStyle="normal" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

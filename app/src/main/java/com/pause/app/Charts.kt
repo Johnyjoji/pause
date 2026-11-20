@@ -23,9 +23,9 @@ class BarChart(context: Context) : View(context) {
     private val basePaint = Paint()
 
     init {
-        textPaint.typeface = Ui.SERIF
+        textPaint.typeface = Ui.SANS
         textPaint.textAlign = Paint.Align.CENTER
-        basePaint.color = Ui.INK
+        basePaint.color = Ui.HAIR
         basePaint.strokeWidth = Ui.px(context, 1f).toFloat().coerceAtLeast(1f)
     }
 
@@ -78,21 +78,21 @@ class BarChart(context: Context) : View(context) {
             if (v == 0L) bh = dpf(1.5f)
             barPaint.color = when {
                 v == 0L -> Ui.HAIR
-                mark < 0 || i == mark -> Ui.INK
-                else -> Ui.HAIR
+                mark < 0 || i == mark -> Ui.PRIMARY
+                else -> Ui.BAR
             }
             canvas.drawRect(x, bottom - bh, x + barW, bottom, barPaint)
 
             if (showValues && v > 0L) {
                 textPaint.textSize = textSize
-                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                textPaint.color = if (i == mark) Ui.PRIMARY else Ui.INK_SOFT
                 canvas.drawText(minutesLabel(v), x + barW / 2f, bottom - bh - dpf(4f), textPaint)
             }
 
             val label = if (i < labels.size) labels[i] else ""
             if (label.isNotEmpty()) {
                 textPaint.textSize = textSize
-                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                textPaint.color = if (i == mark) Ui.PRIMARY else Ui.INK_SOFT
                 val half = textPaint.measureText(label) / 2f
                 val centre = x + barW / 2f
                 val cx = if (w - half >= half) centre.coerceIn(half, w - half) else centre
@@ -120,13 +120,13 @@ class IntentChart(context: Context) : View(context) {
 
     init {
         fill.style = Paint.Style.FILL
-        fill.color = Ui.INK
+        fill.color = Ui.PRIMARY
         line.style = Paint.Style.STROKE
-        line.color = Ui.INK
+        line.color = Ui.PRIMARY
         line.strokeWidth = Ui.px(context, 1.4f).toFloat().coerceAtLeast(1f)
-        textPaint.typeface = Ui.SERIF
+        textPaint.typeface = Ui.SANS
         textPaint.textAlign = Paint.Align.CENTER
-        basePaint.color = Ui.INK
+        basePaint.color = Ui.HAIR
         basePaint.strokeWidth = Ui.px(context, 1f).toFloat().coerceAtLeast(1f)
     }
 
@@ -182,7 +182,7 @@ class IntentChart(context: Context) : View(context) {
             val label = if (i < labels.size) labels[i] else ""
             if (label.isNotEmpty()) {
                 textPaint.textSize = textSize
-                textPaint.color = if (i == mark) Ui.INK else Ui.INK_SOFT
+                textPaint.color = if (i == mark) Ui.PRIMARY else Ui.INK_SOFT
                 val halfW = textPaint.measureText(label) / 2f
                 val centre = i * slot + slot / 2f
                 val cx = if (w - halfW >= halfW) centre.coerceIn(halfW, w - halfW) else centre

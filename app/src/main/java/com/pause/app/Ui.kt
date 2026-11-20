@@ -13,28 +13,38 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The look: quiet print. Newsprint paper, one ink, serif type, hairlines for rules. Red appears only
- * when something needs your attention. No boxes of colour, no gradients, no decoration.
+ * The look: warm modern editorial. Ivory surfaces, deep forest text, sage for selection, terracotta only
+ * when something needs your attention. Sans type for the interface, serif for your own words.
  */
 object Ui {
-    val PAPER = Color.parseColor("#F3EEE2")
-    val PAPER_SHADE = Color.parseColor("#E9E2D0")
-    val INK = Color.parseColor("#151515")
-    val INK_SOFT = Color.parseColor("#55524A")
-    val HAIR = Color.parseColor("#B7AF9C")
-    val RED = Color.parseColor("#B3261E")
-    val HINT = Color.parseColor("#8C8576")
+    // Warm modern editorial: ivory surfaces, deep forest text and accent, terracotta only for what needs attention.
+    val PAPER = Color.parseColor("#F6F4EE") // page background
+    val SURFACE = Color.parseColor("#FFFFFF") // cards, fields
+    val PAPER_SHADE = Color.parseColor("#ECEFE7") // soft tonal surface
+    val PRIMARY = Color.parseColor("#344B3F") // deep muted forest: buttons, selected states, chart bars
+    val PRIMARY_SOFT = Color.parseColor("#DCE6DC") // soft sage: selected backgrounds, calm panels
+    val INK = Color.parseColor("#202923") // main text
+    val INK_SOFT = Color.parseColor("#5F685F") // secondary text (a little darker than the suggested #707970 for contrast)
+    val HAIR = Color.parseColor("#D9DED6") // outlines and dividers
+    val RED = Color.parseColor("#A85A41") // terracotta for warnings (text-safe on ivory)
+    val ACCENT = Color.parseColor("#B96F56")
+    val ACCENT_SOFT = Color.parseColor("#F2E3DC")
+    val HINT = Color.parseColor("#7F877F")
+    val BAR = Color.parseColor("#B4C5B8") // chart bars other than the highlighted one
 
-    // The stop-scrolling screen is printed in reverse: paper on ink.
-    val NIGHT = Color.parseColor("#141414")
-    val NIGHT_SOFT = Color.parseColor("#B9B2A2")
-    val NIGHT_HAIR = Color.parseColor("#4A463E")
+    // The stop-scrolling screen: deep forest charcoal with warm off-white text.
+    val NIGHT = Color.parseColor("#18231E")
+    val NIGHT_SURFACE = Color.parseColor("#25332C")
+    val NIGHT_SOFT = Color.parseColor("#BFC9C0")
+    val NIGHT_HAIR = Color.parseColor("#3A4A41")
+    val ACCENT_LIGHT = Color.parseColor("#D9957A") // terracotta that reads on the dark screen
 
-    val SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
-    val SERIF_BOLD: Typeface = Typeface.create("serif", Typeface.BOLD)
-    val SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
-    val SERIF_BOLD_ITALIC: Typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
-    val LABEL: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    // Sans for the interface; serif only for your own words.
+    val SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    val SANS_BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    val QUOTE: Typeface = Typeface.create("serif", Typeface.ITALIC)
+    val QUOTE_BOLD: Typeface = Typeface.create("serif", Typeface.BOLD)
+    val LABEL: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density + 0.5f).toInt()
 
@@ -45,14 +55,19 @@ object Ui {
         return if (id > 0) c.resources.getDimensionPixelSize(id) else dp(c, 28)
     }
 
-    /** A square box with an optional ink outline. */
-    fun box(c: Context, fill: Int, stroke: Int = 0, strokeDp: Float = 0f): GradientDrawable {
+    /** A softly rounded box with an optional outline. */
+    fun box(c: Context, fill: Int, stroke: Int = 0, strokeDp: Float = 0f, radiusDp: Int = 12): GradientDrawable {
         val g = GradientDrawable()
         g.setShape(GradientDrawable.RECTANGLE)
         g.setColor(fill)
+        g.cornerRadius = dp(c, radiusDp).toFloat()
         if (strokeDp > 0f) g.setStroke(px(c, strokeDp), stroke)
         return g
     }
+
+    /** A card: [fill] with a hairline outline and a generous corner. */
+    fun card(c: Context, fill: Int = SURFACE, stroke: Int = HAIR, radiusDp: Int = 20): GradientDrawable =
+        box(c, fill, stroke, 1f, radiusDp)
 
     /** A solid rounded shape (the timer pill). */
     fun round(c: Context, fill: Int, radiusDp: Int): GradientDrawable {
@@ -63,7 +78,7 @@ object Ui {
         return g
     }
 
-    fun text(c: Context, s: CharSequence, sp: Float, color: Int = INK, face: Typeface = SERIF): TextView {
+    fun text(c: Context, s: CharSequence, sp: Float, color: Int = INK, face: Typeface = SANS): TextView {
         val tv = TextView(c)
         tv.text = s
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
@@ -72,29 +87,30 @@ object Ui {
         return tv
     }
 
-    /** Small, condensed, letter-spaced capitals: section flags, bylines, buttons. */
-    fun label(c: Context, s: String, color: Int = INK_SOFT, sp: Float = 11f): TextView {
+    /** Small letter-spaced capitals for a few short flags ("TODAY", "YOUR PAUSE STATUS"). */
+    fun label(c: Context, s: String, color: Int = INK_SOFT, sp: Float = 12f): TextView {
         val t = text(c, s.uppercase(), sp, color, LABEL)
-        t.letterSpacing = 0.12f
+        t.letterSpacing = 0.08f
         return t
     }
 
     /**
-     * A plain square button. Filled = solid [ink] block with [paper] text; otherwise a hairline outline.
+     * A rounded button, at least 52 dp high. Filled = solid [ink] block with [paper] text; otherwise an outline.
      * Pass ink = PAPER and paper = INK for the reversed (dark screen) version.
      */
     fun button(
         c: Context,
         label: String,
         filled: Boolean,
-        ink: Int = INK,
+        ink: Int = PRIMARY,
         paper: Int = PAPER,
         onClick: () -> Unit
     ): TextView {
-        val b = text(c, label, 16f, if (filled) paper else ink, SERIF_BOLD)
+        val b = text(c, label, 16f, if (filled) paper else ink, SANS_BOLD)
         b.gravity = Gravity.CENTER
-        b.background = if (filled) box(c, ink) else box(c, Color.TRANSPARENT, ink, 1f)
-        b.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
+        b.background = if (filled) box(c, ink, 0, 0f, 14) else box(c, Color.TRANSPARENT, ink, 1.2f, 14)
+        b.minHeight = dp(c, 52)
+        b.setPadding(dp(c, 18), dp(c, 12), dp(c, 18), dp(c, 12))
         b.isClickable = true
         b.setOnClickListener { onClick() }
         b.setOnTouchListener { v, e ->
@@ -126,14 +142,15 @@ object Ui {
         fun paint() {
             t.text = if (state) "On" else "Off"
             t.setTextColor(if (state) PAPER else INK_SOFT)
-            t.background = if (state) box(c, INK) else box(c, Color.TRANSPARENT, HAIR, 1f)
+            t.background = if (state) box(c, PRIMARY, 0, 0f, 12) else box(c, SURFACE, HAIR, 1f, 12)
         }
 
-        t.typeface = SERIF_BOLD
+        t.typeface = SANS_BOLD
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         t.gravity = Gravity.CENTER
-        t.minWidth = dp(c, 52)
-        t.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), dp(c, 6))
+        t.minWidth = dp(c, 56)
+        t.minHeight = dp(c, 36)
+        t.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8))
         paint()
         t.setOnClickListener {
             state = !state
@@ -186,7 +203,7 @@ fun LinearLayout.addTo(
 }
 
 /** A horizontal rule across the column. */
-fun LinearLayout.rule(thickDp: Float = 1f, topDp: Int = 0, color: Int = Ui.INK): LinearLayout {
+fun LinearLayout.rule(thickDp: Float = 1f, topDp: Int = 0, color: Int = Ui.HAIR): LinearLayout {
     val v = View(context)
     v.setBackgroundColor(color)
     val p = LinearLayout.LayoutParams(
@@ -199,7 +216,7 @@ fun LinearLayout.rule(thickDp: Float = 1f, topDp: Int = 0, color: Int = Ui.INK):
 }
 
 /** The classic thick-over-thin newspaper rule. */
-fun LinearLayout.doubleRule(topDp: Int = 0, color: Int = Ui.INK): LinearLayout {
+fun LinearLayout.doubleRule(topDp: Int = 0, color: Int = Ui.HAIR): LinearLayout {
     rule(3f, topDp, color)
     rule(1f, 2, color)
     return this

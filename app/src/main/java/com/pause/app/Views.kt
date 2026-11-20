@@ -28,7 +28,7 @@ private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
 
 /** Your quote: just italic type, nothing around it. */
 private fun quoteText(c: Context, quote: String, sp: Float, color: Int): TextView {
-    val q = Ui.text(c, "“$quote”", sp, color, Ui.SERIF_ITALIC)
+    val q = Ui.text(c, "“$quote”", sp, color, Ui.QUOTE)
     q.setLineSpacing(0f, 1.12f)
     return q
 }
@@ -60,15 +60,15 @@ class GateView(
         // The way out, top right. It sits straight in the column and is pushed right with gravity.
         // (Do not use an empty spacer View here: a bare View with wrap_content height grows to fill all
         // the height it is offered, and inside this ScrollView that pushed everything below it off screen.)
-        val never = Ui.text(context, "Never mind", 15f, Ui.INK_SOFT, Ui.SERIF)
+        val never = Ui.text(context, "Never mind", 15f, Ui.INK_SOFT, Ui.SANS)
         never.setPadding(d(12), d(10), 0, d(10))
         never.setOnClickListener { onBack() }
         val neverLp = LinearLayout.LayoutParams(WRAP, WRAP)
         neverLp.gravity = Gravity.END
         col.addView(never, neverLp)
 
-        col.addTo(Ui.text(context, "Opening $appLabel", 15f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 16)
-        val head = Ui.text(context, "What are you here for?", 32f, Ui.INK, Ui.SERIF_BOLD)
+        col.addTo(Ui.text(context, "Opening $appLabel", 15f, Ui.INK_SOFT, Ui.SANS), 16)
+        val head = Ui.text(context, "What are you here for?", 32f, Ui.INK, Ui.SANS_BOLD)
         head.setLineSpacing(0f, 0.95f)
         col.addTo(head, 6)
 
@@ -78,10 +78,10 @@ class GateView(
         input.hint = "e.g. find a movie to watch"
         input.setHintTextColor(Ui.HINT)
         input.setTextColor(Ui.INK)
-        input.typeface = Ui.SERIF
+        input.typeface = Ui.SANS
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-        input.background = null
-        input.setPadding(0, d(14), 0, d(10))
+        input.background = Ui.box(context, Ui.SURFACE, Ui.HAIR, 1.2f, 16)
+        input.setPadding(d(16), d(16), d(16), d(16))
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         input.imeOptions = EditorInfo.IME_ACTION_DONE
         input.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -93,16 +93,15 @@ class GateView(
                 false
             }
         }
-        col.addTo(input, 14)
-        col.rule(2f, 0, Ui.INK)
+        col.addTo(input, 18)
 
         if (chips.isNotEmpty()) {
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             for (t in chips) {
-                val chip = Ui.text(context, t, 14f, Ui.INK_SOFT, Ui.SERIF_ITALIC)
-                chip.background = Ui.box(context, Color.TRANSPARENT, Ui.HAIR, 1f)
-                chip.setPadding(d(12), d(8), d(12), d(8))
+                val chip = Ui.text(context, t, 14f, Ui.INK_SOFT, Ui.SANS)
+                chip.background = Ui.box(context, Ui.PRIMARY_SOFT, 0, 0f, 18)
+                chip.setPadding(d(14), d(10), d(14), d(10))
                 chip.setOnClickListener {
                     input.setText(t)
                     input.setSelection(t.length)
@@ -172,8 +171,8 @@ class PillView(
     private val onDragEnd: () -> Unit
 ) : LinearLayout(context) {
 
-    private val label = Ui.text(context, "", 13f, Ui.PAPER, Ui.SERIF_ITALIC)
-    private val time = Ui.text(context, "0:00", 13f, Ui.PAPER, Ui.SERIF_BOLD)
+    private val label = Ui.text(context, "", 13f, Ui.PAPER, Ui.SANS)
+    private val time = Ui.text(context, "0:00", 13f, Ui.PAPER, Ui.SANS_BOLD)
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -187,7 +186,7 @@ class PillView(
 
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = Ui.round(context, Color.parseColor("#F0151515"), 18)
+        background = Ui.round(context, Color.parseColor("#F018231E"), 16)
         val d = { v: Int -> Ui.dp(context, v) }
         setPadding(d(14), d(6), d(2), d(6))
 
@@ -197,7 +196,7 @@ class PillView(
         timeLp.leftMargin = d(10)
         addView(time, timeLp)
 
-        val done = Ui.text(context, "Done", 13f, Ui.NIGHT_SOFT, Ui.SERIF_BOLD)
+        val done = Ui.text(context, "Done", 13f, Ui.NIGHT_SOFT, Ui.SANS_BOLD)
         done.setPadding(d(12), d(6), d(12), d(6))
         done.setOnClickListener { onDone() }
         addView(done, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -307,7 +306,7 @@ class NudgeView(
         col.setPadding(d(28), topPadPx, d(28), d(36))
 
         // one quiet line at the top
-        val top = Ui.text(context, topLine ?: "${Ui.spentLabel(spentMs)} in", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+        val top = Ui.text(context, topLine ?: "${Ui.spentLabel(spentMs)} in", 15f, Ui.NIGHT_SOFT, Ui.SANS)
         col.addTo(top, 6)
         rest.add(top)
 
@@ -315,10 +314,10 @@ class NudgeView(
 
         // the quote: a red opening mark, then big bold type with a faint glow
         hero.orientation = LinearLayout.VERTICAL
-        val mark = Ui.text(context, "“", 64f, Ui.RED, Ui.SERIF_BOLD)
+        val mark = Ui.text(context, "“", 64f, Ui.ACCENT_LIGHT, Ui.QUOTE_BOLD)
         mark.includeFontPadding = false
         hero.addView(mark, LinearLayout.LayoutParams(WRAP, WRAP))
-        val q = Ui.text(context, quote, quoteSize(quote), Ui.PAPER, Ui.SERIF_BOLD)
+        val q = Ui.text(context, quote, quoteSize(quote), Ui.PAPER, Ui.QUOTE_BOLD)
         q.setLineSpacing(0f, 1.05f)
         q.setShadowLayer(d(12).toFloat(), 0f, 0f, Color.parseColor("#55F3EEE2"))
         val qLp = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -332,10 +331,10 @@ class NudgeView(
 
         // your task, small (left out when there is none: the stop screen that comes before the question)
         if (task.isNotBlank()) {
-            val youCame = Ui.text(context, "You came here to…", 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+            val youCame = Ui.text(context, "You came here to…", 15f, Ui.NIGHT_SOFT, Ui.SANS)
             col.addTo(youCame)
             rest.add(youCame)
-            val taskView = Ui.text(context, task, 22f, Ui.PAPER, Ui.SERIF_BOLD)
+            val taskView = Ui.text(context, task, 22f, Ui.PAPER, Ui.SANS_BOLD)
             taskView.maxLines = 3
             taskView.ellipsize = TextUtils.TruncateAt.END
             col.addTo(taskView, 4)
@@ -351,7 +350,8 @@ class NudgeView(
         if (tabNames.isNotEmpty()) {
             val box = LinearLayout(context)
             box.orientation = LinearLayout.VERTICAL
-            box.rule(1f, 0, Ui.NIGHT_HAIR)
+            box.background = Ui.box(context, Ui.NIGHT_SURFACE, 0, 0f, 20)
+            box.setPadding(d(16), d(6), d(16), d(16))
             val tabRow = LinearLayout(context)
             tabRow.orientation = LinearLayout.HORIZONTAL
             val panel = LinearLayout(context)
@@ -361,28 +361,28 @@ class NudgeView(
             fun show(name: String) {
                 labels.forEachIndexed { i, t ->
                     val on = tabNames[i] == name
-                    t.setTextColor(if (on) Ui.PAPER else Ui.NIGHT_SOFT)
-                    t.paintFlags = if (on) (t.paintFlags or Paint.UNDERLINE_TEXT_FLAG) else (t.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv())
+                    t.setTextColor(if (on) Ui.NIGHT else Ui.NIGHT_SOFT)
+                    t.background = if (on) Ui.round(context, Ui.PAPER, 14) else null
                 }
                 panel.removeAllViews()
                 when (name) {
                     "Today", "Week" -> {
                         val lines = if (name == "Today") facts else week
                         lines.forEachIndexed { i, f ->
-                            panel.addTo(Ui.text(context, f, 15f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC), if (i == 0) 0 else 4)
+                            panel.addTo(Ui.text(context, f, 15f, Ui.NIGHT_SOFT, Ui.SANS), if (i == 0) 0 else 4)
                         }
                     }
                     else -> {
-                        val title = Ui.text(context, song ?: "", 17f, Ui.PAPER, Ui.SERIF_BOLD)
+                        val title = Ui.text(context, song ?: "", 17f, Ui.PAPER, Ui.SANS_BOLD)
                         title.maxLines = 2
                         title.ellipsize = TextUtils.TruncateAt.END
-                        panel.addTo(Ui.text(context, "Playing", 13f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC), 0)
+                        panel.addTo(Ui.text(context, "Playing", 13f, Ui.NIGHT_SOFT, Ui.SANS), 0)
                         panel.addTo(title, 2)
                         val toggle = Ui.text(
-                            context, if (MusicPlayer.paused) "Play" else "Pause", 15f, Ui.PAPER, Ui.SERIF_BOLD
+                            context, if (MusicPlayer.paused) "Play" else "Pause", 15f, Ui.PAPER, Ui.SANS_BOLD
                         )
-                        toggle.background = Ui.box(context, Color.TRANSPARENT, Ui.NIGHT_SOFT, 1f)
-                        toggle.setPadding(d(20), d(8), d(20), d(8))
+                        toggle.background = Ui.box(context, Color.TRANSPARENT, Ui.NIGHT_SOFT, 1f, 14)
+                        toggle.setPadding(d(22), d(11), d(22), d(11))
                         toggle.setOnClickListener {
                             val nowPaused = MusicPlayer.togglePause()
                             toggle.text = if (nowPaused) "Play" else "Pause"
@@ -395,10 +395,10 @@ class NudgeView(
             }
 
             for (name in tabNames) {
-                val t = Ui.label(context, name, Ui.NIGHT_SOFT, 12f)
-                t.setPadding(0, d(10), d(22), d(10))
+                val t = Ui.text(context, name, 14f, Ui.NIGHT_SOFT, Ui.SANS_BOLD)
+                t.setPadding(d(14), d(8), d(14), d(8))
                 t.setOnClickListener { show(name) }
-                tabRow.addView(t)
+                tabRow.addView(t, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = d(6); it.rightMargin = d(6) })
                 labels.add(t)
             }
             box.addView(tabRow)
@@ -409,7 +409,7 @@ class NudgeView(
         }
 
         // just the word, quiet and centred; it should not compete with the quote
-        val breatheWord = Ui.text(context, "breathe", 17f, Ui.NIGHT_SOFT, Ui.SERIF_ITALIC)
+        val breatheWord = Ui.text(context, "breathe", 17f, Ui.NIGHT_SOFT, Ui.SANS)
         breatheWord.gravity = Gravity.CENTER_HORIZONTAL
         breatheWord.letterSpacing = 0.1f
         col.addTo(breatheWord, 26)
@@ -443,7 +443,7 @@ class NudgeView(
     /** "I'm done" was tapped: swap the two buttons for one question. Either answer closes the app; Skip does too. */
     private fun showQuestion() {
         actions.removeAllViews()
-        val q = Ui.text(context, "Did you do what you came for?", 19f, Ui.PAPER, Ui.SERIF_BOLD)
+        val q = Ui.text(context, "Did you do what you came for?", 19f, Ui.PAPER, Ui.SANS_BOLD)
         q.gravity = Gravity.CENTER_HORIZONTAL
         actions.addTo(q, 0)
         actions.addTo(
@@ -452,7 +452,7 @@ class NudgeView(
         actions.addTo(
             Ui.button(context, "Not quite", false, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose(Prefs.INTENT_NOT) }, 10
         )
-        val skip = Ui.text(context, "Skip", 15f, Ui.NIGHT_SOFT, Ui.SERIF)
+        val skip = Ui.text(context, "Skip", 15f, Ui.NIGHT_SOFT, Ui.SANS)
         skip.gravity = Gravity.CENTER_HORIZONTAL
         skip.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 4))
         skip.setOnClickListener { onClose(Prefs.INTENT_NONE) }
@@ -510,20 +510,20 @@ class AskView(
 ) : FrameLayout(context) {
 
     init {
-        setBackgroundColor(Color.parseColor("#B3151515"))
+        setBackgroundColor(Color.parseColor("#B318231E"))
         val d = { v: Int -> Ui.dp(context, v) }
 
         val card = LinearLayout(context)
         card.orientation = LinearLayout.VERTICAL
-        card.background = Ui.box(context, Ui.PAPER, Ui.INK, 1f)
+        card.background = Ui.card(context, Ui.SURFACE, Ui.HAIR, 22)
         card.setPadding(d(22), d(20), d(22), d(10))
 
         card.addView(Ui.label(context, "You came here to"), LinearLayout.LayoutParams(WRAP, WRAP))
-        val t = Ui.text(context, task, 22f, Ui.INK, Ui.SERIF_BOLD)
+        val t = Ui.text(context, task, 22f, Ui.INK, Ui.SANS_BOLD)
         t.maxLines = 3
         t.ellipsize = TextUtils.TruncateAt.END
         card.addTo(t, 4)
-        card.addTo(Ui.text(context, "Did you do it?", 17f, Ui.INK_SOFT, Ui.SERIF_ITALIC), 12)
+        card.addTo(Ui.text(context, "Did you do it?", 17f, Ui.INK_SOFT, Ui.SANS), 12)
 
         val row = LinearLayout(context)
         row.orientation = LinearLayout.HORIZONTAL
@@ -537,7 +537,7 @@ class AskView(
         row.addView(no, noLp)
         card.addTo(row, 16)
 
-        val skip = Ui.text(context, "Skip", 15f, Ui.INK_SOFT, Ui.SERIF)
+        val skip = Ui.text(context, "Skip", 15f, Ui.INK_SOFT, Ui.SANS)
         skip.gravity = Gravity.CENTER_HORIZONTAL
         skip.setPadding(0, d(12), 0, d(6))
         skip.setOnClickListener { onAnswer(Prefs.INTENT_NONE) }
