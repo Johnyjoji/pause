@@ -282,3 +282,8 @@ AccessibilityService handling are unchanged.
   day's answers on a 24-hour line (filled dot = got it, ring = not quite, this one highlighted).
 - The answer is kept with the check-in and counted when it ends, once. Later stop screens in the same check-in
   open straight on the results. The Settings switch "Ask if I did it" turns the tab off.
+
+## v2.6 — stop-screen Today and Week as tiles
+
+- The Today and Week tabs on the stop screen show small tiles (a big number with a short label) instead of
+  sentences. Time against your daily limit also gets a thin progress bar.

@@ -643,15 +643,21 @@ class PauseService : AccessibilityService() {
         val out = ArrayList<String>()
         val w = Prefs.sum(Prefs.lastDays(this, 7))
         if (w.ms >= 60_000L) {
-            out.add("${Ui.duration(w.ms)} in your guarded apps, about ${Ui.duration(w.ms / 7)} a day")
+            out.add("${Ui.duration(w.ms, true)}\tin guarded apps")
+            out.add("${Ui.duration(w.ms / 7, true)}\ta day on average")
         }
         if (w.nudges > 0) {
-            out.add("Stop screen ${w.nudges} times: you closed it ${w.closed}, kept scrolling ${w.kept}")
+            out.add("${w.nudges}\tstop screens")
+            out.add("${w.closed}\tyou closed it")
+            out.add("${w.kept}\tkept scrolling")
         }
         val answered = w.met + w.notMet
-        if (answered > 0) out.add("Got what you came for ${w.met} of $answered times")
+        if (answered > 0) out.add("${w.met}/$answered\tgot what you came for")
         val s = Prefs.streak(this)
-        if (s[1] >= 2) out.add("Streak: ${s[0]} ${if (s[0] == 1) "day" else "days"} now, ${s[1]} at best")
+        if (s[1] >= 2) {
+            out.add("${s[0]}\tday streak now")
+            out.add("${s[1]}\tbest streak")
+        }
         return out
     }
 
@@ -673,27 +679,26 @@ class PauseService : AccessibilityService() {
 
         if (!limitHit) {
             if (limit > 0) {
-                if (used >= 60_000L) out.add("Today: ${Ui.duration(used)} of $limit min in $where")
+                if (used >= 60_000L) {
+                    val frac = (used.toFloat() / (limit * 60_000L).toFloat()).coerceIn(0f, 1f)
+                    out.add("${Ui.duration(used, true)}\tof $limit min in $where\t$frac")
+                }
             } else if (used >= spentMs + 60_000L) {
-                out.add("Today: ${Ui.duration(used)} in $where")
+                out.add("${Ui.duration(used, true)}\tin $where today")
             }
         }
 
         val answered = t.met + t.notMet
-        if (!atOpen && answered > 0) out.add("Got what you came for ${t.met} of $answered times today")
+        if (!atOpen && answered > 0) out.add("${t.met}/$answered\tgot what you came for")
 
         val keptNow = if (sessionActive) sessionKept else 0
         val run = Prefs.streak(this)[0]
-        if (keptNow == 1) {
-            out.add("You have kept scrolling once since you checked in")
-        } else if (keptNow > 1) {
-            out.add("You have kept scrolling $keptNow times since you checked in")
+        if (keptNow >= 1) {
+            out.add("$keptNow\tkept scrolling this check-in")
         } else if (t.kept == 0 && run >= 2) {
-            out.add("Tapping “Keep scrolling” ends your $run-day streak")
-        } else if (t.kept == 1) {
-            out.add("You have kept scrolling once today")
-        } else if (t.kept > 1) {
-            out.add("You have kept scrolling ${t.kept} times today")
+            out.add("$run\tday streak ends if you keep scrolling")
+        } else if (t.kept >= 1) {
+            out.add("${t.kept}\tkept scrolling today")
         }
         return out
     }
