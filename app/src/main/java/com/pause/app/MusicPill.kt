@@ -7,7 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.MediaMetadataRetriever
+import android.media.MediaMetadataRetriever
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -333,7 +333,7 @@ class MusicScreen(
     private val playIcon: MusicIcon
     private val nextBox: FrameLayout
     private val steps = ArrayList<View>()
-    private var open = false
+    private var isOpen = false
 
     init {
         orientation = VERTICAL
@@ -474,7 +474,7 @@ class MusicScreen(
         progress.fraction = if (len > 0L) pos.toFloat() / len.toFloat() else 0f
         elapsed.text = clock(pos)
         total.text = clock(len)
-        if (open) {
+        if (isOpen) {
             if (!spin.isStarted) spin.start()
             if (MusicPlayer.paused) spin.pause() else spin.resume()
         }
@@ -482,7 +482,7 @@ class MusicScreen(
 
     private val ticker: Runnable = object : Runnable {
         override fun run() {
-            if (!open) return
+            if (!isOpen) return
             refresh()
             postDelayed(this, 250)
         }
@@ -492,7 +492,7 @@ class MusicScreen(
     fun controlsBottom(): Int = controls.bottom
 
     fun enter() {
-        open = true
+        isOpen = true
         visibility = VISIBLE
         refresh()
         val dec = DecelerateInterpolator(1.6f)
@@ -516,7 +516,7 @@ class MusicScreen(
     }
 
     fun exit(done: () -> Unit) {
-        open = false
+        isOpen = false
         removeCallbacks(ticker)
         spin.pause()
         steps.forEach { v ->
@@ -533,7 +533,7 @@ class MusicScreen(
     }
 
     override fun onDetachedFromWindow() {
-        open = false
+        isOpen = false
         removeCallbacks(ticker)
         spin.cancel()
         super.onDetachedFromWindow()
