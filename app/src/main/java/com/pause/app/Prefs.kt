@@ -353,6 +353,18 @@ object Prefs {
     fun hoursTo(c: Context): Int = sp(c).getInt("hours_to", 6)
     fun setHoursTo(c: Context, v: Int) = sp(c).edit().putInt("hours_to", v).apply()
 
+    /** Wall-clock time (ms) until which Pause is resting; 0 = not resting, Long.MAX_VALUE = until you turn it back on. */
+    fun restUntil(c: Context): Long = sp(c).getLong("rest_until", 0L)
+    fun setRestUntil(c: Context, v: Long) {
+        sp(c).edit().putLong("rest_until", v).apply()
+        PauseService.instance?.onRestChanged()
+    }
+    fun resting(c: Context): Boolean = System.currentTimeMillis() < restUntil(c)
+
+    /** When on (the default), a guarded app in a floating, pop-up, split or picture-in-picture window is left alone. */
+    fun skipFloating(c: Context): Boolean = sp(c).getBoolean("skip_floating", true)
+    fun setSkipFloating(c: Context, v: Boolean) = sp(c).edit().putBoolean("skip_floating", v).apply()
+
     /** One bit per weekday, bit 0 = Sunday ... bit 6 = Saturday (Calendar.DAY_OF_WEEK minus 1). All on by default. */
     fun daysMask(c: Context): Int = sp(c).getInt("days_mask", 127)
     fun setDaysMask(c: Context, v: Int) = sp(c).edit().putInt("days_mask", v).apply()
@@ -363,6 +375,7 @@ object Prefs {
      * From equal to "to" means the whole day, so only the days then matter.
      */
     fun guardActiveNow(c: Context): Boolean {
+        if (resting(c)) return false
         if (!hoursOn(c)) return true
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)

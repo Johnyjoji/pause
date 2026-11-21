@@ -7,11 +7,24 @@
     android:orientation="vertical"
     android:padding="14dp">
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="top"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
         android:letterSpacing="0.12"
+        android:id="@+id/w_head"
         android:text="PAUSE  ·  TODAY"
         android:textColor="#5F685F"
         android:textSize="11sp"
@@ -38,11 +51,35 @@
         android:textSize="13sp"
         android:textStyle="normal" />
 
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/w_mascot"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="Pip, the Pause mascot"
+            android:src="@drawable/mascot_day" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/w_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="sans-serif"
+        android:text=""
+        android:textColor="#202923"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:id="@+id/w_stats">
 
         <LinearLayout
             android:layout_width="0dp"

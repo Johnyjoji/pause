@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 
 /**
@@ -39,8 +40,21 @@ class PauseWidget : AppWidgetProvider() {
             val streak = Prefs.streak(c)[0]
             val v = RemoteViews(c.packageName, R.layout.widget_pause)
 
-            v.setTextViewText(R.id.w_time, Ui.duration(t.ms, true))
-            v.setTextViewText(R.id.w_caption, "in your guarded apps today")
+            val night = Reflection.isNight()
+            v.setImageViewResource(R.id.w_mascot, if (night) R.drawable.mascot_night else R.drawable.mascot_day)
+            v.setTextViewText(R.id.w_head, if (night) "PAUSE  ·  TONIGHT" else "PAUSE  ·  TODAY")
+            v.setViewVisibility(R.id.w_stats, if (night) View.GONE else View.VISIBLE)
+            v.setViewVisibility(R.id.w_note, if (night) View.VISIBLE else View.GONE)
+            if (night) {
+                // After 9 pm the widget turns into the day's reflection.
+                val (ms, caption, tomorrow) = Reflection.lines(c)
+                v.setTextViewText(R.id.w_time, Ui.duration(ms, true))
+                v.setTextViewText(R.id.w_caption, caption)
+                v.setTextViewText(R.id.w_note, tomorrow)
+            } else {
+                v.setTextViewText(R.id.w_time, Ui.duration(t.ms, true))
+                v.setTextViewText(R.id.w_caption, "in your guarded apps today")
+            }
 
             v.setTextViewText(R.id.w_n1, streak.toString())
             v.setTextViewText(R.id.w_c1, if (streak == 1) "day streak" else "days streak")

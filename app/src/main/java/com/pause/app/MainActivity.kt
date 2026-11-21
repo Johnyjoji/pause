@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private var tab = 0
 
     private val settingCards = ArrayList<LinearLayout>()
+    private lateinit var restRow: SettingRow
+    private lateinit var mascot: ImageView
     private lateinit var statusWord: TextView
     private lateinit var headerDot: View
     private lateinit var statusCard: LinearLayout
@@ -348,8 +350,12 @@ class MainActivity : Activity() {
         flag.gravity = Gravity.CENTER_VERTICAL
         cardDot = View(this)
         flag.addView(cardDot, lp(dp(9), dp(9)).also { it.rightMargin = dp(8) })
-        flag.addView(Ui.label(this, "Your Pause status"))
-        statusCard.addView(flag, lp(wrap, wrap))
+        flag.addView(Ui.label(this, "Your Pause status"), lp(0, wrap, 1f))
+        mascot = ImageView(this)
+        mascot.setImageResource(R.drawable.mascot_day)
+        mascot.contentDescription = "Pip, the Pause mascot"
+        flag.addView(mascot, lp(dp(56), dp(56)))
+        statusCard.addView(flag, lp(match, wrap))
         heroTitle = Ui.text(this, "", 30f, Ui.INK, Ui.SANS_BOLD)
         heroTitle.includeFontPadding = false
         statusCard.addTo(heroTitle, 14)
@@ -401,6 +407,8 @@ class MainActivity : Activity() {
         val quick = listCard()
         root.addTo(quick, 12)
         buildPreview(quick)
+        restRow = settingRow(quick, "Rest Pause", "Leave your guarded apps alone for a while.", "")
+        restRow.view.setOnClickListener { showRestSheet() }
         buildKeepAlive(quick)
         appsRow = settingRow(quick, "Guarded apps", "Pause asks before these open.", "")
         appsRow.view.setOnClickListener { showTab(settingsTab) }
@@ -1285,6 +1293,45 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun restUntilText(): String {
+        val u = Prefs.restUntil(this)
+        return if (u == Long.MAX_VALUE) "until you turn it back on"
+        else "until " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(u))
+    }
+
+    /** Rest Pause: choose how long Pause stays out of the way (for example while Instagram is in a floating window). */
+    private fun showRestSheet() {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(24), dp(22), dp(24), dp(20))
+        col.addView(Ui.text(this, "Rest Pause", 24f, Ui.INK, Ui.SANS_BOLD))
+        val resting = Prefs.resting(this)
+        val deck = Ui.text(
+            this,
+            if (resting) "Pause is resting " + restUntilText() + ". Your guarded apps open freely."
+            else "Pause leaves your guarded apps alone, with no check-in and no timer, until the time is up.",
+            14.5f, Ui.INK_SOFT, Ui.SANS
+        )
+        deck.setLineSpacing(0f, 1.1f)
+        col.addTo(deck, 6)
+        val dialog = AlertDialog.Builder(this).setView(col).create()
+        fun rest(until: Long) {
+            Prefs.setRestUntil(this, until)
+            refreshStatus()
+            dialog.dismiss()
+        }
+        col.addTo(Ui.button(this, "15 minutes", false) { rest(System.currentTimeMillis() + 15 * 60_000L) }, 18)
+        col.addTo(Ui.button(this, "1 hour", false) { rest(System.currentTimeMillis() + 60 * 60_000L) }, 10)
+        col.addTo(Ui.button(this, "Until I turn it back on", false) { rest(Long.MAX_VALUE) }, 10)
+        if (resting) col.addTo(Ui.button(this, "Turn Pause back on", true) { rest(0L) }, 16)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(Ui.box(this, Ui.SURFACE, Ui.HAIR, 1f, 22))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
+    }
+
     private fun buildSettings(root: LinearLayout) {
         var card: LinearLayout
         card = group(root, "Stop screen", first = true)
@@ -1327,6 +1374,11 @@ class MainActivity : Activity() {
             card, "Daily limit", "Per app, per day. Once it is used up, the stop screen comes first.", 0, 180, 5,
             { Prefs.dailyLimitMin(this) }, { Prefs.setDailyLimitMin(this, it) }
         ) { if (it == 0) "No limit" else "$it min" }
+        switchRow(
+            card, "Skip floating windows",
+            "If a guarded app is in a floating, pop-up, split-screen or picture-in-picture window, Pause leaves it alone.",
+            Prefs.skipFloating(this)
+        ) { Prefs.setSkipFloating(this, it) }
         val hours = settingRow(card, "Guard hours", hoursRowSummary(), hoursRowValue())
         hours.view.setOnClickListener {
             showSheet(
@@ -1639,7 +1691,10 @@ class MainActivity : Activity() {
     private fun refreshStatus() {
         val on = serviceEnabled()
         val active = Prefs.guardActiveNow(this)
+        val rest = Prefs.resting(this)
         val names = guardedList()
+        restRow.value.text = if (rest) "Resting" else ""
+        mascot.setImageResource(if (!on || rest || !active || Reflection.isNight()) R.drawable.mascot_night else R.drawable.mascot_day)
 
         // "Resting": the guard is on but your guard hours say it should stay quiet right now.
         statusWord.text = if (!on) "Off" else if (active) "On duty" else "Resting"
@@ -1659,6 +1714,7 @@ class MainActivity : Activity() {
                     "“Keep Pause running” below."
             !on -> "Protection is switched off, so your guarded apps open without a check-in. Turn it on when you want it back."
             names.isEmpty() -> "No app is guarded yet. Choose some in Settings."
+            rest -> "You asked Pause to rest " + restUntilText() + ". Your guarded apps open freely until then."
             !active -> "It’s outside your guard hours, so your guarded apps open freely."
             else -> "A quick check-in comes before your guarded apps open."
         }

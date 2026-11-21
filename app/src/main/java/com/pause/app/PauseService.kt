@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -227,6 +228,12 @@ class PauseService : AccessibilityService() {
         if (isTransient(pkg, cls)) return
 
         sleepPendingPkg = null
+        if (Prefs.guarded(this).contains(pkg) && isFloating(event)) {
+            // A floating / picture-in-picture window of a guarded app: leave it alone, and drop any check-in
+            // that was running for the full-screen version.
+            if (inTarget && targetPkg == pkg) onLeave()
+            return
+        }
         if (Prefs.guarded(this).contains(pkg)) {
             endLimbo()
             onEnter(pkg)
@@ -277,7 +284,7 @@ class PauseService : AccessibilityService() {
     }
 
     /** Switches the extra "tap / scroll" events on or off. Only the event types change; the service still
-     *  cannot read the screen (that capability is fixed in its XML and cannot be changed from here). */
+     *  only looks at window sizes, never at what is inside a window. */
     private fun listenForTouches(on: Boolean) {
         if (listening == on) return
         try {
@@ -299,11 +306,42 @@ class PauseService : AccessibilityService() {
         val waiting = limboPkg ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != waiting) return // a plain string compare: this runs for every tap while we wait
+        if (isFloating(event)) return // a tap in a small floating window does not bring the check-in back
         Prefs.setLastLeft(this, "$limboCause (you were still in the app, so Pause carried on)")
         gateAlreadyCounted = limboHadGate
         endLimbo()
         onEnter(pkg)
         gateAlreadyCounted = false
+    }
+
+    /**
+     * True when the window this event came from is not a full-screen one: picture-in-picture, or smaller
+     * than about 80% of the screen (a floating or pop-up window, split screen). Only the window's size is
+     * looked at, never what is inside it. If Android gives no answer, it counts as full screen.
+     */
+    private fun isFloating(event: AccessibilityEvent): Boolean {
+        if (!Prefs.skipFloating(this)) return false
+        return try {
+            val w = windows.firstOrNull { it.id == event.windowId } ?: return false
+            if (Build.VERSION.SDK_INT >= 26 && w.isInPictureInPictureMode) return true
+            val r = Rect()
+            w.getBoundsInScreen(r)
+            val dm = resources.displayMetrics
+            r.width().toLong() * r.height().toLong() < (dm.widthPixels.toLong() * dm.heightPixels.toLong()) * 8L / 10L
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Called when "Rest Pause" is switched on or off. Switching it on ends any check-in that is running. */
+    fun onRestChanged() {
+        handler.post {
+            if (Prefs.resting(this)) {
+                endLimbo()
+                if (inTarget) onLeave()
+                endSession()
+            }
+        }
     }
 
     private fun overlaysShowing(): Boolean = gateView != null || pillView != null || askView != null || nudgeUp()

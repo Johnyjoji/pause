@@ -244,3 +244,21 @@ AccessibilityService handling are unchanged.
 - Settings groups renamed: Stop screen, The wait, Check-in, Limits and schedule, Guarded apps, Timer pill.
 - Restyled question screen, timer pill, stop screen (tabs panel), ask card and home-screen widget.
 - Layout follows common app patterns: Settings, Quick actions, Quotes and Music are grouped lists inside rounded cards with small headings above them.
+
+## v2.1 — floating windows and "Rest Pause"
+
+- **Skip floating windows** (Settings → Limits and schedule, on by default): a guarded app in a floating,
+  pop-up, split-screen or picture-in-picture window gets no question screen, timer or stop screen. Pause
+  compares the window's size with the screen (under about 80% counts as floating) and never looks inside it.
+  To get window sizes Android requires the accessibility service to declare `canRetrieveWindowContent`, so
+  the permission text on the Accessibility screen is now stronger than before. Pause still does not read
+  text, fields or messages.
+- **Rest Pause** (Home → Quick actions, and a "Rest Pause" Quick Settings tile): leave guarded apps alone for
+  15 minutes, 1 hour, or until you turn it back on. Starting a rest ends any check-in in progress.
+
+## v2.2 — night widget and Pip
+
+- From 9 pm until 4 am the widget shows the day's reflection: time in guarded apps, how it compares with the day
+  before, and one line for tomorrow. It still refreshes about every half hour, so the switch can lag a little.
+- Pip, an original little robot mascot (eyes shaped like a pause symbol), appears on the widget and on the Home
+  status card. Pip is sleepy at night, while resting, and when protection is off.

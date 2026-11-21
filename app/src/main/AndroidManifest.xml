@@ -81,6 +81,18 @@
             </intent-filter>
         </service>
 
+        <!-- Quick Settings tile: rest Pause for an hour (for example while Instagram is in a floating window). -->
+        <service
+            android:name=".RestTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Rest Pause"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".PauseService"
             android:exported="true"

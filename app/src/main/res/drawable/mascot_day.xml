@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pip, the Pause mascot: an original little robot whose eyes are a pause symbol. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path android:fillColor="#2F4A3E" android:pathData="M30.5,8h3v7h-3z" />
+    <path android:fillColor="#C8734F" android:pathData="M32,2.5a4.2,4.2 0 1,0 0.01,0z" />
+    <path android:fillColor="#2F4A3E" android:pathData="M6,28a2,2 0 0 1 4,0v10a2,2 0 0 1 -4,0z" />
+    <path android:fillColor="#2F4A3E" android:pathData="M54,28a2,2 0 0 1 4,0v10a2,2 0 0 1 -4,0z" />
+    <path android:fillColor="#2F4A3E" android:pathData="M26,14h12a16,16 0 0 1 16,16v8a16,16 0 0 1 -16,16h-12a16,16 0 0 1 -16,-16v-8a16,16 0 0 1 16,-16z" />
+    <path android:fillColor="#E4ECE4" android:pathData="M26,20h12a12,12 0 0 1 12,12v4a12,12 0 0 1 -12,12h-12a12,12 0 0 1 -12,-12v-4a12,12 0 0 1 12,-12z" />
+    <path android:fillColor="#2F4A3E" android:pathData="M24,30a2,2 0 0 1 4,0v6a2,2 0 0 1 -4,0z" />
+    <path android:fillColor="#2F4A3E" android:pathData="M36,30a2,2 0 0 1 4,0v6a2,2 0 0 1 -4,0z" />
+    <path android:fillColor="#00000000" android:strokeColor="#2F4A3E" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M27,42q5,4 10,0" />
+</vector>
