@@ -262,3 +262,23 @@ AccessibilityService handling are unchanged.
   before, and one line for tomorrow. It still refreshes about every half hour, so the switch can lag a little.
 - Pip, an original little robot mascot (eyes shaped like a pause symbol), appears on the widget and on the Home
   status card. Pip is sleepy at night, while resting, and when protection is off.
+
+## v2.3 — music pill and player
+
+- The stop screen's Music tab is replaced by a small pill at the right edge: a spinning record (the song's
+  embedded cover if the file has one, otherwise a soft gradient with a note) and three bars that dance while
+  the music plays.
+- Tap the pill: the quote glides down and shrinks to a caption, and a player opens with the record, the song
+  name, a progress line and controls (play/pause, restart, and next part when the song has two or more chosen
+  parts). The chevron or Back returns to the quote. The progress line shows where you are; it is not a slider.
+- The Today and Week tabs stay.
+
+## v2.4 — the check-in question lives on the stop screen
+
+- Tapping Done on the timer, or "I'm done" on the stop screen, no longer asks "Did you do what you came for?":
+  those just end the check-in.
+- The stop screen has a **Check-in** tab, shown first when there is a task. It asks the question (Yes / Not quite).
+  Once answered, the same tab turns into today's results: what was logged, "N of M times today", and a plot of the
+  day's answers on a 24-hour line (filled dot = got it, ring = not quite, this one highlighted).
+- The answer is kept with the check-in and counted when it ends, once. Later stop screens in the same check-in
+  open straight on the results. The Settings switch "Ask if I did it" turns the tab off.

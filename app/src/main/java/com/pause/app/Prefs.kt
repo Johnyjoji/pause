@@ -330,7 +330,7 @@ object Prefs {
     fun showFacts(c: Context): Boolean = sp(c).getBoolean("show_facts", true)
     fun setShowFacts(c: Context, v: Boolean) = sp(c).edit().putBoolean("show_facts", v).apply()
 
-    /** When a check-in ends with Done or "I'm done", ask whether you did what you came for. */
+    /** The stop screen's Check-in tab asks "Did you do what you came for?" and then shows the day's results. */
     fun askIntent(c: Context): Boolean = sp(c).getBoolean("ask_intent", true)
     fun setAskIntent(c: Context, v: Boolean) = sp(c).edit().putBoolean("ask_intent", v).apply()
 
@@ -487,8 +487,9 @@ object Prefs {
 
     fun today(c: Context): DayStats = dayStats(c, day())
 
-    private fun change(c: Context, f: (DayStats) -> Unit) {
-        val key = day()
+    private fun change(c: Context, f: (DayStats) -> Unit) = changeDay(c, day(), f)
+
+    private fun changeDay(c: Context, key: String, f: (DayStats) -> Unit) {
         val d = dayStats(c, key)
         f(d)
         sp(c).edit().putString("d_$key", dayToJson(d)).apply()
@@ -514,6 +515,23 @@ object Prefs {
     /** You answered "Did you do what you came for?" as a check-in ended: [answer] is INTENT_MET or INTENT_NOT. */
     fun statIntent(c: Context, answer: Int) = change(c) {
         if (answer == INTENT_MET) it.met++ else if (answer == INTENT_NOT) it.notMet++
+    }
+
+    /** Today's answered check-ins, oldest first: (hour of day with minutes as a fraction, INTENT_MET or INTENT_NOT). */
+    fun todayAnswers(c: Context): List<Pair<Float, Int>> {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val from = cal.timeInMillis
+        return visits(c)
+            .filter { it.at >= from && (it.intent == INTENT_MET || it.intent == INTENT_NOT) }
+            .sortedBy { it.at }
+            .map {
+                cal.timeInMillis = it.at
+                Pair(cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f, it.intent)
+            }
     }
 
     /** Adds [ms] spent in [pkg] that ended just now, split across the hours it covered. */

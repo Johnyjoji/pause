@@ -35,6 +35,57 @@ object MusicPlayer {
 
     val isPlaying: Boolean get() = player != null
 
+    /** The song being played (null for the built-in loop). The stop screen reads it to find the cover. */
+    var currentUri: String? = null
+        private set
+
+    /** How many chosen parts the song has (0 when the whole song plays). */
+    val partCount: Int get() = parts.size
+
+    /** (where you are, how long) in milliseconds: within the current part, or in the whole song. */
+    fun timeline(): Pair<Long, Long> {
+        val m = player ?: return Pair(0L, 0L)
+        return try {
+            val pos = m.currentPosition.toLong()
+            val part = parts.getOrNull(partIndex)
+            if (part != null) {
+                val len = part.endMs - part.startMs
+                Pair((pos - part.startMs).coerceIn(0L, len), len)
+            } else {
+                Pair(pos.coerceAtLeast(0L), m.duration.toLong().coerceAtLeast(0L))
+            }
+        } catch (e: Exception) {
+            Pair(0L, 0L)
+        }
+    }
+
+    /** Starts the song (or the current part) again. */
+    fun restart() {
+        val m = player ?: return
+        try {
+            if (parts.isNotEmpty()) {
+                playPart(m)
+                paused = false
+            } else {
+                m.seekTo(0L, MediaPlayer.SEEK_CLOSEST)
+                if (!paused && !m.isPlaying) m.start()
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    /** Jumps to the next (or previous) chosen part. Does nothing unless there are two or more. */
+    fun skipPart(forward: Boolean) {
+        val m = player ?: return
+        if (parts.size < 2) return
+        partIndex = (partIndex + (if (forward) 1 else parts.size - 1)) % parts.size
+        try {
+            playPart(m)
+            paused = false
+        } catch (e: Exception) {
+        }
+    }
+
     /** True while the stop-screen music has been paused with the Music tab's button. */
     var paused = false
         private set
@@ -67,6 +118,7 @@ object MusicPlayer {
     ) {
         stop()
         paused = false
+        currentUri = uri
         val app = context.applicationContext
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audio = am
@@ -90,6 +142,7 @@ object MusicPlayer {
 
     fun stop() {
         paused = false
+        currentUri = null
         handler.removeCallbacks(ticker)
         parts = emptyList()
         partIndex = 0

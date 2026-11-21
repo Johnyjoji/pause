@@ -25,6 +25,9 @@ class NudgeActivity : Activity() {
         const val EXTRA_FACTS = "facts"
         const val EXTRA_WEEK = "week"
         const val EXTRA_SONG = "song"
+        const val EXTRA_ANSWERED = "answered"
+        const val EXTRA_PLOT_H = "plot_h"
+        const val EXTRA_PLOT_A = "plot_a"
 
         /** The one open stop screen, if any. */
         @Volatile
@@ -60,7 +63,11 @@ class NudgeActivity : Activity() {
             askIntent = i.getBooleanExtra(EXTRA_ASK, false),
             facts = i.getStringArrayListExtra(EXTRA_FACTS) ?: ArrayList<String>(),
             week = i.getStringArrayListExtra(EXTRA_WEEK) ?: ArrayList<String>(),
-            song = i.getStringExtra(EXTRA_SONG)
+            song = i.getStringExtra(EXTRA_SONG),
+            answered = i.getIntExtra(EXTRA_ANSWERED, 0),
+            plotHours = (i.getFloatArrayExtra(EXTRA_PLOT_H) ?: FloatArray(0)).toList(),
+            plotAnswers = (i.getIntArrayExtra(EXTRA_PLOT_A) ?: IntArray(0)).toList(),
+            onAnswer = { a -> PauseService.instance?.onNudgeAnswered(a) }
         )
         setContentView(view)
         svc.onNudgeActivityUp()

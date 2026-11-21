@@ -97,6 +97,7 @@ class PauseService : AccessibilityService() {
     private var sessionStartWall = 0L // wall-clock time the check-in began
     private var sessionPkg: String? = null
     private var sessionNudges = 0 // stop screens shown during this check-in
+    private var sessionIntent = Prefs.INTENT_NONE // your answer on the stop screen's Check-in tab, once given
     private var sessionKept = 0 // times you chose "Keep scrolling" during this check-in
 
     private val nudgeRunnable = Runnable {
@@ -529,6 +530,7 @@ class PauseService : AccessibilityService() {
         removeGate()
         sessionActive = true
         sessionTask = task
+        sessionIntent = Prefs.INTENT_NONE
         accumulatedMs = 0L
         nextNudgeAtMs = Prefs.firstMin(this) * 60_000L
         sessionStartWall = System.currentTimeMillis()
@@ -599,7 +601,7 @@ class PauseService : AccessibilityService() {
         val song = Prefs.songFor(this, quote)
         // The Music tab: what is playing (nothing when music is switched off in the app).
         val songName: String? = if (Prefs.musicEnabled(this)) (song?.name ?: "The built-in calm loop") else null
-        val args = NudgeArgs(task, quote.text, spent, hold, top, Prefs.askIntent(this), facts, week, songName)
+        val args = NudgeArgs(task, quote.text, spent, hold, top, Prefs.askIntent(this) && task.isNotBlank(), facts, week, songName, sessionIntent, Prefs.todayAnswers(this))
 
         nudgeArgs = args
         nudgeIsPreview = preview
@@ -622,6 +624,9 @@ class PauseService : AccessibilityService() {
         i.putStringArrayListExtra(NudgeActivity.EXTRA_FACTS, ArrayList<String>(args.facts))
         i.putStringArrayListExtra(NudgeActivity.EXTRA_WEEK, ArrayList<String>(args.week))
         if (args.song != null) i.putExtra(NudgeActivity.EXTRA_SONG, args.song)
+        i.putExtra(NudgeActivity.EXTRA_ANSWERED, args.answered)
+        i.putExtra(NudgeActivity.EXTRA_PLOT_H, args.plot.map { it.first }.toFloatArray())
+        i.putExtra(NudgeActivity.EXTRA_PLOT_A, args.plot.map { it.second }.toIntArray())
         try {
             startActivity(i)
             handler.removeCallbacks(launchCheck)
@@ -706,7 +711,11 @@ class PauseService : AccessibilityService() {
             askIntent = args.ask,
             facts = args.facts,
             week = args.week,
-            song = args.song
+            song = args.song,
+            answered = args.answered,
+            plotHours = args.plot.map { it.first },
+            plotAnswers = args.plot.map { it.second },
+            onAnswer = { a -> onNudgeAnswered(a) }
         )
         nudgeView = v
         addOverlay(v, full = true)
@@ -715,6 +724,12 @@ class PauseService : AccessibilityService() {
     /** "I'm done" on the stop screen (either kind). [answer] is the reply to "did you do what you came for?". */
     fun onNudgeClose(answer: Int = Prefs.INTENT_NONE) {
         if (nudgeIsPreview) removeNudge() else exitApp(Prefs.END_CLOSED, answer)
+    }
+
+    /** You answered the Check-in tab on the stop screen. Kept with this check-in and counted when it ends. */
+    fun onNudgeAnswered(answer: Int) {
+        if (nudgeIsPreview || !sessionActive) return
+        if (answer == Prefs.INTENT_MET || answer == Prefs.INTENT_NOT) sessionIntent = answer
     }
 
     /** "Keep scrolling" on the stop screen (either kind). */
@@ -785,24 +800,9 @@ class PauseService : AccessibilityService() {
         endSession(how, answer)
     }
 
-    /** "Done" on the timer: ask whether you did what you came for, unless that is switched off. */
+    /** "Done" on the timer: the check-in ends. (Whether you did what you came for is asked later, on Home.) */
     private fun onPillDone() {
-        if (askView != null) return
-        val task = sessionTask
-        if (!Prefs.askIntent(this) || task.isNullOrBlank()) {
-            exitApp(Prefs.END_DONE)
-            return
-        }
-        // The question covers the app, so the time on it is not time spent scrolling, and no stop screen
-        // should come up over it.
-        pauseClock()
-        handler.removeCallbacks(nudgeRunnable)
-        handler.removeCallbacks(tickRunnable)
-        removePill()
-        ignoreOwnUntil = SystemClock.elapsedRealtime() + 1500
-        val v = AskView(this, task) { answer -> exitApp(Prefs.END_DONE, answer) }
-        askView = v
-        addOverlay(v, full = true)
+        exitApp(Prefs.END_DONE)
     }
 
     private fun goHome() {
@@ -813,18 +813,20 @@ class PauseService : AccessibilityService() {
     /** Ends the check-in. [how] says why; "left" is the default (you went away and the grace time ran out). */
     private fun endSession(how: String = Prefs.END_LEFT, answer: Int = Prefs.INTENT_NONE) {
         if (sessionActive) {
+            val result = if (answer != Prefs.INTENT_NONE) answer else sessionIntent
             Prefs.statEnded(this, how)
-            if (answer != Prefs.INTENT_NONE) Prefs.statIntent(this, answer)
+            if (result != Prefs.INTENT_NONE) Prefs.statIntent(this, result)
             Prefs.logVisit(
                 this,
                 Visit(
                     sessionStartWall, sessionTask ?: "", sessionPkg ?: "", fgTotalMs(),
-                    sessionNudges, sessionKept, how, answer
+                    sessionNudges, sessionKept, how, result
                 )
             )
         }
         sessionActive = false
         sessionTask = null
+        sessionIntent = Prefs.INTENT_NONE
         accumulatedMs = 0L
         fgStart = 0L
         nextNudgeAtMs = 0L
@@ -1000,5 +1002,6 @@ class PauseService : AccessibilityService() {
 private class NudgeArgs(
     val task: String, val quote: String, val spent: Long, val hold: Int,
     val top: String? = null, val ask: Boolean = false, val facts: List<String> = emptyList(),
-    val week: List<String> = emptyList(), val song: String? = null
+    val week: List<String> = emptyList(), val song: String? = null,
+    val answered: Int = 0, val plot: List<Pair<Float, Int>> = emptyList()
 )

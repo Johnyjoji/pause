@@ -681,7 +681,7 @@ class MainActivity : Activity() {
         if (answered == 0) {
             notes.add(
                 if (Prefs.askIntent(this)) {
-                    "When a check-in ends with Done on the timer, or “I'm done” on the stop screen, Pause asks whether you did what you came for. The answers collect here."
+                    "On the stop screen, the Check-in tab asks whether you did what you came for. The answers collect here."
                 } else {
                     "The question is switched off in Settings, under Check-in."
                 }
@@ -1365,7 +1365,7 @@ class MainActivity : Activity() {
         card = group(root, "Check-in")
         switchRow(
             card, "Ask if I did it",
-            "After you tap Done, or “I'm done” on the stop screen, Pause asks whether you did what you came for. The answers show up under Insights.",
+            "The stop screen opens on a Check-in tab that asks whether you did what you came for, then shows the day's results. The answers also collect under Insights.",
             Prefs.askIntent(this)
         ) { Prefs.setAskIntent(this, it) }
 

@@ -192,6 +192,84 @@ class IntentChart(context: Context) : View(context) {
     }
 }
 
+/**
+ * One day's answers on a 24-hour line: a filled dot for each check-in where you got what you came for, a ring for
+ * each "not quite", placed at the hour the check-in started (dots in the same hour stack). [mark] is the dot to
+ * highlight (the answer just given), or -1. Give it an explicit height.
+ */
+class IntentPlot(context: Context, private val dark: Boolean = false) : View(context) {
+
+    private var hours: List<Float> = emptyList()
+    private var answers: List<Int> = emptyList() // Prefs.INTENT_MET or INTENT_NOT
+    private var mark = -1
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val basePaint = Paint()
+
+    init {
+        fill.color = if (dark) Ui.PAPER else Ui.PRIMARY
+        line.style = Paint.Style.STROKE
+        line.color = if (dark) Ui.ACCENT_LIGHT else Ui.ACCENT
+        line.strokeWidth = Ui.px(context, 2f).toFloat().coerceAtLeast(1f)
+        halo.color = if (dark) Ui.NIGHT_HAIR else Ui.PRIMARY_SOFT
+        textPaint.typeface = Ui.SANS
+        textPaint.textAlign = Paint.Align.CENTER
+        basePaint.color = if (dark) Ui.NIGHT_HAIR else Ui.HAIR
+        basePaint.strokeWidth = Ui.px(context, 1f).toFloat().coerceAtLeast(1f)
+    }
+
+    private fun sp(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
+    private fun dpf(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
+
+    fun set(hours: List<Float>, answers: List<Int>, mark: Int) {
+        this.hours = hours
+        this.answers = answers
+        this.mark = mark
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val textSize = sp(11f)
+        val bottom = h - textSize * 1.7f
+        val pad = dpf(10f)
+        val span = w - pad * 2f
+
+        canvas.drawLine(0f, bottom, w, bottom, basePaint)
+        textPaint.textSize = textSize
+        textPaint.color = if (dark) Ui.NIGHT_SOFT else Ui.INK_SOFT
+        val ticks = listOf(0 to "12a", 6 to "6a", 12 to "12p", 18 to "6p", 24 to "12a")
+        for ((hr, label) in ticks) {
+            val x = pad + span * hr / 24f
+            canvas.drawLine(x, bottom, x, bottom + dpf(3f), basePaint)
+            val half = textPaint.measureText(label) / 2f
+            canvas.drawText(label, x.coerceIn(half, w - half), h - textSize * 0.35f, textPaint)
+        }
+
+        val side = dpf(11f)
+        val stack = IntArray(24)
+        for (i in hours.indices) {
+            val hr = hours[i].coerceIn(0f, 23.99f)
+            val x = pad + span * hr / 24f
+            val k = stack[hr.toInt()]++
+            val y = bottom - dpf(10f) - side / 2f - k * (side * 1.15f)
+            if (i == mark) canvas.drawCircle(x, y, side * 1.05f, halo)
+            if (answers[i] == Prefs.INTENT_MET) {
+                canvas.drawCircle(x, y, side / 2f, fill)
+            } else {
+                canvas.drawCircle(x, y, side / 2f - line.strokeWidth / 2f, line)
+            }
+        }
+    }
+}
+
 /** One flat bar cut into proportional pieces, each with its own colour. Give it an explicit height. */
 class SplitBar(context: Context) : View(context) {
 

@@ -276,11 +276,18 @@ class NudgeView(
     private val onClose: (Int) -> Unit, // your answer to "did you do what you came for?" (Prefs.INTENT_*), or 0
     private val onKeep: () -> Unit,
     topLine: String? = null, // replaces "N min in" (used when the daily limit is what stopped you)
-    private val askIntent: Boolean = false, // "I'm done" first asks whether you did what you came for
+    private val askIntent: Boolean = false, // show the Check-in tab (the question, then the day's results)
     facts: List<String> = emptyList(), // a few lines about today, already chosen for this moment
     week: List<String> = emptyList(), // the same for the last 7 days
-    song: String? = null // what is playing, for the Music tab (null: music is off)
+    song: String? = null, // what is playing, for the music pill (null: music is off)
+    answered: Int = 0, // your answer on the Check-in tab for this check-in already (Prefs.INTENT_*), or 0
+    private val plotHours: List<Float> = emptyList(), // today's earlier answers: hour of day ...
+    private val plotAnswers: List<Int> = emptyList(), // ... and INTENT_MET / INTENT_NOT
+    private val onAnswer: (Int) -> Unit = {}
 ) : FrameLayout(context) {
+
+    private var myAnswer = answered
+    private var reshow: (() -> Unit)? = null
 
     private var holdLeft = holdSeconds
     private val keepBtn: TextView
@@ -288,6 +295,10 @@ class NudgeView(
     private val hero = LinearLayout(context) // the quote and its mark
     private val rest = ArrayList<View>() // everything else, which fades in after the quote
     private val actions = LinearLayout(context) // "I'm done" and "Keep scrolling", later the question
+    private val scrollView = ScrollView(context)
+    private var musicPill: MusicPill? = null
+    private var musicScreen: MusicScreen? = null
+    private var playerOpen = false
 
     private val tick: Runnable = object : Runnable {
         override fun run() {
@@ -342,11 +353,13 @@ class NudgeView(
         }
 
         // today in a few small lines, under a hairline (only the ones that matter right now)
-        // Small tabs: Today, Week and Music. A tab with nothing to show is left out.
+        // Small tabs: Today and Week. A tab with nothing to show is left out. (The music has its own pill.)
         val tabNames = ArrayList<String>()
+        // The check-in question comes first (only when there is a task to ask about): once answered, the same
+        // tab shows today's answers as a plot with this one marked.
+        if (askIntent && task.isNotBlank()) tabNames.add("Check-in")
         if (facts.isNotEmpty()) tabNames.add("Today")
         if (week.isNotEmpty()) tabNames.add("Week")
-        if (song != null) tabNames.add("Music")
         if (tabNames.isNotEmpty()) {
             val box = LinearLayout(context)
             box.orientation = LinearLayout.VERTICAL
@@ -365,31 +378,12 @@ class NudgeView(
                     t.background = if (on) Ui.round(context, Ui.PAPER, 14) else null
                 }
                 panel.removeAllViews()
-                when (name) {
-                    "Today", "Week" -> {
-                        val lines = if (name == "Today") facts else week
-                        lines.forEachIndexed { i, f ->
-                            panel.addTo(Ui.text(context, f, 15f, Ui.NIGHT_SOFT, Ui.SANS), if (i == 0) 0 else 4)
-                        }
-                    }
-                    else -> {
-                        val title = Ui.text(context, song ?: "", 17f, Ui.PAPER, Ui.SANS_BOLD)
-                        title.maxLines = 2
-                        title.ellipsize = TextUtils.TruncateAt.END
-                        panel.addTo(Ui.text(context, "Playing", 13f, Ui.NIGHT_SOFT, Ui.SANS), 0)
-                        panel.addTo(title, 2)
-                        val toggle = Ui.text(
-                            context, if (MusicPlayer.paused) "Play" else "Pause", 15f, Ui.PAPER, Ui.SANS_BOLD
-                        )
-                        toggle.background = Ui.box(context, Color.TRANSPARENT, Ui.NIGHT_SOFT, 1f, 14)
-                        toggle.setPadding(d(22), d(11), d(22), d(11))
-                        toggle.setOnClickListener {
-                            val nowPaused = MusicPlayer.togglePause()
-                            toggle.text = if (nowPaused) "Play" else "Pause"
-                        }
-                        val lp = LinearLayout.LayoutParams(WRAP, WRAP)
-                        lp.topMargin = d(10)
-                        panel.addView(toggle, lp)
+                if (name == "Check-in") {
+                    buildCheckIn(panel)
+                } else {
+                    val lines = if (name == "Today") facts else week
+                    lines.forEachIndexed { i, f ->
+                        panel.addTo(Ui.text(context, f, 15f, Ui.NIGHT_SOFT, Ui.SANS), if (i == 0) 0 else 4)
                     }
                 }
             }
@@ -403,7 +397,14 @@ class NudgeView(
             }
             box.addView(tabRow)
             box.addView(panel)
-            show(tabNames[0])
+            var current = tabNames[0]
+            val showTab = { n: String ->
+                current = n
+                show(n)
+            }
+            for ((i, t) in labels.withIndex()) t.setOnClickListener { showTab(tabNames[i]) }
+            reshow = { show(current) }
+            showTab(tabNames[0])
             col.addTo(box, 18)
             rest.add(box)
         }
@@ -416,10 +417,9 @@ class NudgeView(
         rest.add(breatheWord)
 
         // Without a task (the stop screen that comes before the question) there is nothing to ask about.
-        val ask = askIntent && task.isNotBlank()
         actions.orientation = LinearLayout.VERTICAL
         val doneBtn = Ui.button(context, "I'm done", true, ink = Ui.PAPER, paper = Ui.NIGHT) {
-            if (ask) showQuestion() else onClose(Prefs.INTENT_NONE)
+            onClose(Prefs.INTENT_NONE)
         }
         actions.addTo(doneBtn, 0)
         keepBtn = Ui.button(context, "Keep scrolling", false, ink = Ui.PAPER, paper = Ui.NIGHT) {
@@ -432,31 +432,118 @@ class NudgeView(
 
         for (v in rest) v.alpha = 0f
 
-        val scroll = ScrollView(context)
+        val scroll = scrollView
         scroll.isFillViewport = true
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.isVerticalScrollBarEnabled = false
         scroll.addView(col)
         addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        // The music: a small pill at the right edge. Tapping it opens the player over the quote.
+        if (song != null) {
+            val screen = MusicScreen(context, song, MusicPlayer.currentUri, topPadPx) { closePlayer() }
+            addView(screen, FrameLayout.LayoutParams(MATCH, MATCH))
+            musicScreen = screen
+            val pill = MusicPill(context, song, MusicPlayer.currentUri) { openPlayer() }
+            val plp = FrameLayout.LayoutParams(WRAP, d(44))
+            plp.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            addView(pill, plp)
+            pill.alpha = 0f
+            pill.translationX = d(70).toFloat()
+            musicPill = pill
+            hero.setPadding(0, 0, d(40), 0) // keep the quote clear of the pill
+        }
     }
 
-    /** "I'm done" was tapped: swap the two buttons for one question. Either answer closes the app; Skip does too. */
-    private fun showQuestion() {
-        actions.removeAllViews()
-        val q = Ui.text(context, "Did you do what you came for?", 19f, Ui.PAPER, Ui.SANS_BOLD)
-        q.gravity = Gravity.CENTER_HORIZONTAL
-        actions.addTo(q, 0)
-        actions.addTo(
-            Ui.button(context, "Yes", true, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose(Prefs.INTENT_MET) }, 14
-        )
-        actions.addTo(
-            Ui.button(context, "Not quite", false, ink = Ui.PAPER, paper = Ui.NIGHT) { onClose(Prefs.INTENT_NOT) }, 10
-        )
-        val skip = Ui.text(context, "Skip", 15f, Ui.NIGHT_SOFT, Ui.SANS)
-        skip.gravity = Gravity.CENTER_HORIZONTAL
-        skip.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 4))
-        skip.setOnClickListener { onClose(Prefs.INTENT_NONE) }
-        actions.addTo(skip, 4)
+    private fun openPlayer() {
+        val screen = musicScreen ?: return
+        val pill = musicPill ?: return
+        if (playerOpen) return
+        playerOpen = true
+        scrollView.scrollTo(0, 0)
+        val dp = { v: Int -> Ui.dp(context, v).toFloat() }
+        pill.animate().cancel()
+        pill.animate().alpha(0f).translationX(dp(40)).setStartDelay(0).setDuration(220)
+            .withEndAction { pill.visibility = View.INVISIBLE }.start()
+        for (v in rest) v.animate().cancel()
+        for (v in rest) v.animate().alpha(0f).setStartDelay(0).setDuration(240).start()
+        screen.enter()
+
+        // The quote glides down and shrinks to a caption under the controls.
+        val h = hero.height.toFloat()
+        val targetTop = screen.controlsBottom() + dp(28)
+        val avail = height - targetTop - dp(40)
+        val scale = if (h > 0f) (avail / h).coerceIn(0.42f, 0.66f) else 0.6f
+        hero.pivotX = 0f
+        hero.pivotY = 0f
+        hero.animate().cancel()
+        hero.animate().translationY(targetTop - hero.top).scaleX(scale).scaleY(scale).alpha(0.75f)
+            .setStartDelay(0).setDuration(760)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+    }
+
+    private fun closePlayer() {
+        val screen = musicScreen ?: return
+        val pill = musicPill ?: return
+        if (!playerOpen) return
+        playerOpen = false
+        screen.exit { }
+        hero.animate().cancel()
+        hero.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+            .setStartDelay(60).setDuration(620)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        for (v in rest) v.animate().alpha(1f).setStartDelay(320).setDuration(420).start()
+        pill.visibility = View.VISIBLE
+        pill.sync()
+        pill.animate().cancel()
+        pill.animate().alpha(1f).translationX(0f).setStartDelay(380).setDuration(520)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.1f)).start()
+    }
+
+    /** The Check-in tab: the question until you answer it, then today's answers on a 24-hour line. */
+    private fun buildCheckIn(panel: LinearLayout) {
+        val d = { v: Int -> Ui.dp(context, v) }
+        if (myAnswer == Prefs.INTENT_NONE) {
+            panel.addTo(Ui.text(context, "Did you do what you came for?", 18f, Ui.PAPER, Ui.SANS_BOLD), 4)
+            val row = LinearLayout(context)
+            row.orientation = LinearLayout.HORIZONTAL
+            val answer = { a: Int ->
+                myAnswer = a
+                onAnswer(a)
+                panel.animate().alpha(0f).setDuration(140).withEndAction {
+                    reshow?.invoke()
+                    panel.animate().alpha(1f).setDuration(320).start()
+                }.start()
+            }
+            val yes = Ui.button(context, "Yes", true, ink = Ui.PAPER, paper = Ui.NIGHT) { answer(Prefs.INTENT_MET) }
+            val no = Ui.button(context, "Not quite", false, ink = Ui.PAPER, paper = Ui.NIGHT) { answer(Prefs.INTENT_NOT) }
+            row.addView(yes, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.rightMargin = d(5) })
+            row.addView(no, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.leftMargin = d(5) })
+            panel.addTo(row, 14)
+        } else {
+            val hours = ArrayList<Float>(plotHours)
+            val answers = ArrayList<Int>(plotAnswers)
+            val cal = java.util.Calendar.getInstance()
+            hours.add(cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f)
+            answers.add(myAnswer)
+            val met = answers.count { it == Prefs.INTENT_MET }
+            panel.addTo(
+                Ui.text(
+                    context,
+                    if (myAnswer == Prefs.INTENT_MET) "Logged: you got what you came for." else "Logged: not quite this time.",
+                    17f, Ui.PAPER, Ui.SANS_BOLD
+                ), 4
+            )
+            panel.addTo(
+                Ui.text(
+                    context, "$met of ${answers.size} ${if (answers.size == 1) "time" else "times"} today.",
+                    14f, Ui.NIGHT_SOFT, Ui.SANS
+                ), 2
+            )
+            val plot = IntentPlot(context, true)
+            plot.set(hours, answers, answers.size - 1)
+            panel.addTo(plot, 10, MATCH, d(96))
+        }
     }
 
     private fun updateKeep() {
@@ -479,6 +566,8 @@ class NudgeView(
             .start()
         // ... and only then does everything else appear
         for (v in rest) v.animate().alpha(1f).setStartDelay(900).setDuration(600).start()
+        musicPill?.animate()?.alpha(1f)?.translationX(0f)?.setStartDelay(1100)?.setDuration(700)
+            ?.setInterpolator(android.view.animation.OvershootInterpolator(1.1f))?.start()
 
         if (holdSeconds > 0) postDelayed(tick, 1000)
     }
@@ -486,12 +575,17 @@ class NudgeView(
     override fun onDetachedFromWindow() {
         hero.animate().cancel()
         for (v in rest) v.animate().cancel()
+        musicPill?.animate()?.cancel()
         removeCallbacks(tick)
         super.onDetachedFromWindow()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (playerOpen) { // Back first closes the player, back to the quote
+                if (event.action == KeyEvent.ACTION_UP) closePlayer()
+                return true
+            }
             if (event.action == KeyEvent.ACTION_UP) onClose(Prefs.INTENT_NONE) // Back: close it, no question
             return true
         }
