@@ -285,7 +285,7 @@ class MusicPill(context: Context, title: String, uri: String?, onTap: () -> Unit
         eqLp.leftMargin = d(8)
         addView(eq, eqLp)
 
-        spin.duration = 9000
+        spin.duration = 24000
         spin.interpolator = LinearInterpolator()
         spin.repeatCount = ObjectAnimator.INFINITE
 
@@ -370,7 +370,7 @@ class MusicScreen(
         artLp.topMargin = d(24)
         addView(artHolder, artLp)
         spin = ObjectAnimator.ofFloat(art, View.ROTATION, 0f, 360f)
-        spin.duration = 16000
+        spin.duration = 42000
         spin.interpolator = LinearInterpolator()
         spin.repeatCount = ObjectAnimator.INFINITE
 

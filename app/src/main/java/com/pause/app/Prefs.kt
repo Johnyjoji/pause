@@ -112,7 +112,28 @@ object Prefs {
         "Close it. Breathe. Go do the thing.",
         "Boredom is the doorway to your best ideas.",
         "Done is better than distracted.",
-        "Discipline is choosing what you want most over what you want now."
+        "Discipline is choosing what you want most over what you want now.",
+        // quieter, sadder ones: about the time that does not come back
+        "One day you will miss these ordinary days. Don't spend them looking at a screen.",
+        "Somewhere, someone you love is waiting for you to look up.",
+        "Your parents are getting older while you scroll.",
+        "In ten years you won't remember a single video from this week. You'll remember who you were with.",
+        "You'll forget what you watched tonight. You won't get the night back.",
+        "The years go fast. Scrolling just makes them go faster.",
+        "You are not tired. You are avoiding the life you meant to start.",
+        "The version of you with big plans is still waiting. They have been waiting a long time.",
+        "Your phone remembers everything you watched. You won't.",
+        "Someone is hoping you'll call. You're watching strangers instead.",
+        "The feed won't hold you when the night gets quiet. People will.",
+        "At the end, nobody asks for their screen time report.",
+        "Tomorrow is not a plan. It's a place you keep sending the things you'll never do.",
+        // a few lines from films
+        "What we do in life echoes in eternity. — Gladiator",
+        "Get busy living, or get busy dying. — The Shawshank Redemption",
+        "Carpe diem. Seize the day, boys. Make your lives extraordinary. — Dead Poets Society",
+        "The things you own end up owning you. — Fight Club",
+        "We used to look up at the sky and wonder at our place in the stars. Now we just look down. — Interstellar",
+        "Make it count. Make each day count. — Titanic"
     ).map { Quote(it) }
 
     private fun sp(c: Context): SharedPreferences =
@@ -191,6 +212,13 @@ object Prefs {
     }
 
     fun randomQuote(c: Context): Quote = quotes(c).ifEmpty { DEFAULT_QUOTES }.random()
+
+    /** Once, after an update that brought new starter quotes: adds the missing ones (never touches yours). */
+    fun addNewStartersOnce(c: Context) {
+        if (sp(c).getBoolean("starter_v3_added", false)) return
+        addStarterQuotes(c)
+        sp(c).edit().putBoolean("starter_v3_added", true).apply()
+    }
 
     /** Adds back any starter quotes that are missing. Never removes or changes yours. */
     fun addStarterQuotes(c: Context) {
@@ -358,6 +386,7 @@ object Prefs {
     fun setRestUntil(c: Context, v: Long) {
         sp(c).edit().putLong("rest_until", v).apply()
         PauseService.instance?.onRestChanged()
+        PauseWidget.refresh(c)
     }
     fun resting(c: Context): Boolean = System.currentTimeMillis() < restUntil(c)
 

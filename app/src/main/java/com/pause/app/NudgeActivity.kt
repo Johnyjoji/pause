@@ -38,6 +38,8 @@ class NudgeActivity : Activity() {
     @Volatile
     var closing = false
 
+    private var nudgeView: NudgeView? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val svc = PauseService.instance
@@ -69,6 +71,7 @@ class NudgeActivity : Activity() {
             plotAnswers = (i.getIntArrayExtra(EXTRA_PLOT_A) ?: IntArray(0)).toList(),
             onAnswer = { a -> PauseService.instance?.onNudgeAnswered(a) }
         )
+        nudgeView = view
         setContentView(view)
         svc.onNudgeActivityUp()
     }
@@ -87,6 +90,7 @@ class NudgeActivity : Activity() {
 
     @Deprecated("Back means 'close it', the same as on the overlay version.")
     override fun onBackPressed() {
+        if (nudgeView?.handleBack() == true) return // an open music player closes first
         choose(true)
     }
 

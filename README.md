@@ -287,3 +287,28 @@ AccessibilityService handling are unchanged.
 
 - The Today and Week tabs on the stop screen show small tiles (a big number with a short label) instead of
   sentences. Time against your daily limit also gets a thin progress bar.
+
+## v2.8 — music player polish
+
+- While the player is open, "I'm done" and "Keep scrolling" shrink up into the free corner beside the quote caption
+  (small buttons with the same actions and the same wait countdown) and grow back when you return.
+- The records spin more slowly (the player's about 42 s a turn, the pill's about 24 s).
+- Back (the phone's back button or gesture) closes the music player first and returns to the quote; only the next
+  Back closes the stop screen.
+
+## v2.9 — a better widget
+
+- Two sizes that switch as you resize: a compact one (time, caption, streak) and a full one (adds three small numbers).
+  From about 3 cells tall it also shows an hourly chart (this hour in terracotta) and two buttons: "Rest Pause" /
+  "Resume Pause" and "All insights →".
+- Taps: the stats and the chart open Insights, anything else opens Home.
+- Rest Pause from the widget rests for an hour; the header and Pip show when it is resting.
+- It switches to the night reflection at 9 pm and back at 4 am on its own (one quiet alarm, no new permission, Android
+  may shift it a little), and updates when a rest ends.
+- Pip is sleepy at night and while resting. After a resize, the right layout is chosen from the widget's size.
+
+## v2.10 — more starter quotes
+
+- 19 new starter quotes: quieter, sadder ones about time that does not come back, and a few short lines from films
+  (with the film named). Existing users get them added once on first launch; nothing of yours is changed or removed.
+  "Add the starter quotes back" in the Quotes tab restores any you deleted.

@@ -287,6 +287,11 @@ class NudgeView(
 ) : FrameLayout(context) {
 
     private var myAnswer = answered
+    private var anchorTop: View? = null // the task lines: the music pill sits in the gap beside them
+    private var anchorBottom: View? = null
+    private var quoteView: TextView? = null
+    private var miniActions: LinearLayout? = null // "I'm done" / "Keep scrolling" shrunk into the gap beside the quote while the player is open
+    private var miniKeep: TextView? = null
     private var reshow: (() -> Unit)? = null
 
     private var holdLeft = holdSeconds
@@ -329,6 +334,7 @@ class NudgeView(
         mark.includeFontPadding = false
         hero.addView(mark, LinearLayout.LayoutParams(WRAP, WRAP))
         val q = Ui.text(context, quote, quoteSize(quote), Ui.PAPER, Ui.QUOTE_BOLD)
+        quoteView = q
         q.setLineSpacing(0f, 1.05f)
         q.setShadowLayer(d(12).toFloat(), 0f, 0f, Color.parseColor("#55F3EEE2"))
         val qLp = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -345,11 +351,13 @@ class NudgeView(
             val youCame = Ui.text(context, "You came here to…", 15f, Ui.NIGHT_SOFT, Ui.SANS)
             col.addTo(youCame)
             rest.add(youCame)
+            anchorTop = youCame
             val taskView = Ui.text(context, task, 22f, Ui.PAPER, Ui.SANS_BOLD)
             taskView.maxLines = 3
             taskView.ellipsize = TextUtils.TruncateAt.END
             col.addTo(taskView, 4)
             rest.add(taskView)
+            anchorBottom = taskView
         }
 
         // today in a few small lines, under a hairline (only the ones that matter right now)
@@ -448,13 +456,60 @@ class NudgeView(
             pill.alpha = 0f
             pill.translationX = d(70).toFloat()
             musicPill = pill
+
+            // Small copies of "I'm done" and "Keep scrolling" for the free corner beside the quote caption.
+            val mini = LinearLayout(context)
+            mini.orientation = LinearLayout.VERTICAL
+            val miniDone = miniButton("I'm done", true) { onClose(Prefs.INTENT_NONE) }
+            val mk = miniButton("Keep scrolling", false) { if (holdLeft <= 0) onKeep() }
+            mini.addView(miniDone, LinearLayout.LayoutParams(MATCH, d(42)))
+            mini.addView(mk, LinearLayout.LayoutParams(MATCH, d(42)).also { it.topMargin = d(8) })
+            val mlp = FrameLayout.LayoutParams(d(140), d(92))
+            mlp.gravity = Gravity.END or Gravity.TOP
+            mlp.rightMargin = d(28)
+            addView(mini, mlp)
+            mini.visibility = View.INVISIBLE
+            miniActions = mini
+            miniKeep = mk
+            updateKeep()
+
+            // Sit level with the task lines, in the empty space to their right (centred on the screen when
+            // there is no task).
+            col.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                val a = anchorTop
+                val b = anchorBottom
+                if (a != null && b != null && a.height > 0) {
+                    val lp = pill.layoutParams as FrameLayout.LayoutParams
+                    val top = (a.top + b.bottom) / 2 - lp.height / 2 - scrollView.scrollY
+                    val grav = Gravity.END or Gravity.TOP
+                    if (lp.topMargin != top || lp.gravity != grav) {
+                        lp.gravity = grav
+                        lp.topMargin = top
+                        pill.layoutParams = lp
+                    }
+                }
+            }
             hero.setPadding(0, 0, d(40), 0) // keep the quote clear of the pill
         }
+    }
+
+    /** A small button for the corner beside the quote caption. */
+    private fun miniButton(text: String, filled: Boolean, onTap: () -> Unit): TextView {
+        val d = { v: Int -> Ui.dp(context, v) }
+        val t = Ui.text(context, text, 13f, if (filled) Ui.NIGHT else Ui.PAPER, Ui.SANS_BOLD)
+        t.gravity = Gravity.CENTER
+        t.maxLines = 1
+        t.setPadding(d(8), 0, d(8), 0)
+        t.background = if (filled) Ui.round(context, Ui.PAPER, 14) else Ui.box(context, Color.TRANSPARENT, Ui.PAPER, 1.2f, 14)
+        t.isClickable = true
+        t.setOnClickListener { onTap() }
+        return t
     }
 
     private fun openPlayer() {
         val screen = musicScreen ?: return
         val pill = musicPill ?: return
+        val mini = miniActions ?: return
         if (playerOpen) return
         playerOpen = true
         scrollView.scrollTo(0, 0)
@@ -463,25 +518,63 @@ class NudgeView(
         pill.animate().alpha(0f).translationX(dp(40)).setStartDelay(0).setDuration(220)
             .withEndAction { pill.visibility = View.INVISIBLE }.start()
         for (v in rest) v.animate().cancel()
-        for (v in rest) v.animate().alpha(0f).setStartDelay(0).setDuration(240).start()
+        for (v in rest) if (v !== actions) v.animate().alpha(0f).setStartDelay(0).setDuration(240).start()
         screen.enter()
 
-        // The quote glides down and shrinks to a caption under the controls.
+        // The quote glides down and shrinks to a caption under the controls. It is kept narrow enough to
+        // leave a corner on its right for the two buttons.
         val h = hero.height.toFloat()
         val targetTop = screen.controlsBottom() + dp(28)
         val avail = height - targetTop - dp(40)
-        val scale = if (h > 0f) (avail / h).coerceIn(0.42f, 0.66f) else 0.6f
+        var scale = if (h > 0f) (avail / h).coerceIn(0.42f, 0.66f) else 0.6f
+        val q = quoteView
+        var lineW = 0f
+        val lay = q?.layout
+        if (lay != null) for (i in 0 until lay.lineCount) lineW = maxOf(lineW, lay.getLineWidth(i))
+        val left = hero.left.toFloat()
+        if (lineW > 0f) {
+            scale = minOf(scale, (width - dp(28) - dp(120) - dp(16) - left) / lineW).coerceAtLeast(0.4f)
+        }
         hero.pivotX = 0f
         hero.pivotY = 0f
         hero.animate().cancel()
         hero.animate().translationY(targetTop - hero.top).scaleX(scale).scaleY(scale).alpha(0.75f)
             .setStartDelay(0).setDuration(760)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+
+        // "I'm done" and "Keep scrolling" shrink up into the free corner beside the caption.
+        val captionRight = left + lineW * scale
+        val mlp = mini.layoutParams as FrameLayout.LayoutParams
+        mlp.width = (width - dp(28) - captionRight - dp(16)).coerceIn(dp(120), dp(170)).toInt()
+        val capCentre = targetTop + (h * scale) / 2f
+        mlp.topMargin = (capCentre - mlp.height / 2f).toInt()
+        mini.layoutParams = mlp
+        val miniCentre = mlp.topMargin + mlp.height / 2f
+        val actionsCentre = actions.top + actions.height / 2f
+        val interp = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+
+        actions.pivotX = actions.width.toFloat()
+        actions.pivotY = actions.height / 2f
+        actions.animate().cancel()
+        actions.animate().alpha(0f).scaleX(0.3f).scaleY(0.3f).translationY(miniCentre - actionsCentre)
+            .setStartDelay(0).setDuration(620).setInterpolator(interp).start()
+
+        mini.animate().cancel()
+        mini.visibility = View.VISIBLE
+        mini.pivotX = mlp.width.toFloat()
+        mini.pivotY = mlp.height / 2f
+        mini.alpha = 0f
+        mini.scaleX = 2.2f
+        mini.scaleY = 2.2f
+        mini.translationY = actionsCentre - miniCentre
+        mini.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setStartDelay(160).setDuration(700).setInterpolator(interp).start()
     }
 
     private fun closePlayer() {
         val screen = musicScreen ?: return
         val pill = musicPill ?: return
+        val mini = miniActions
         if (!playerOpen) return
         playerOpen = false
         screen.exit { }
@@ -489,7 +582,15 @@ class NudgeView(
         hero.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
             .setStartDelay(60).setDuration(620)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
-        for (v in rest) v.animate().alpha(1f).setStartDelay(320).setDuration(420).start()
+        for (v in rest) if (v !== actions) v.animate().alpha(1f).setStartDelay(320).setDuration(420).start()
+        // the big buttons grow back out of the corner, the small ones fade away
+        actions.animate().cancel()
+        actions.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setStartDelay(260).setDuration(600)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        mini?.animate()?.cancel()
+        mini?.animate()?.alpha(0f)?.setStartDelay(0)?.setDuration(240)
+            ?.withEndAction { mini?.visibility = View.INVISIBLE }?.start()
         pill.visibility = View.VISIBLE
         pill.sync()
         pill.animate().cancel()
@@ -598,10 +699,21 @@ class NudgeView(
         if (holdLeft > 0) {
             keepBtn.text = "Keep scrolling ($holdLeft)"
             keepBtn.setTextColor(Color.parseColor("#66F3EEE2"))
+            miniKeep?.text = "Keep scrolling ($holdLeft)"
+            miniKeep?.setTextColor(Color.parseColor("#66F3EEE2"))
         } else {
             keepBtn.text = "Keep scrolling"
             keepBtn.setTextColor(Ui.PAPER)
+            miniKeep?.text = "Keep scrolling"
+            miniKeep?.setTextColor(Ui.PAPER)
         }
+    }
+
+    /** Back: closes the open music player. Returns false when there was nothing to close. */
+    fun handleBack(): Boolean {
+        if (!playerOpen) return false
+        closePlayer()
+        return true
     }
 
     override fun onAttachedToWindow() {

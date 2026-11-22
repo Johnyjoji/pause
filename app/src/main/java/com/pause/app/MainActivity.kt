@@ -100,6 +100,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         statsRange = savedInstanceState?.getInt("range", 1) ?: 1
+        Prefs.addNewStartersOnce(this)
 
         val screen = LinearLayout(this)
         screen.orientation = LinearLayout.VERTICAL
@@ -118,7 +119,19 @@ class MainActivity : Activity() {
 
         buildTabBar(screen)
         setContentView(screen)
-        showTab(savedInstanceState?.getInt("tab", 0) ?: 0)
+        showTab(savedInstanceState?.getInt("tab", intent.getIntExtra(EXTRA_TAB, 0)) ?: intent.getIntExtra(EXTRA_TAB, 0))
+    }
+
+    /** A tap on the widget asks for a tab (for example Insights) while Pause is already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra(EXTRA_TAB)) showTab(intent.getIntExtra(EXTRA_TAB, 0).coerceIn(0, tabNames.size - 1))
+    }
+
+    companion object {
+        /** Intent extra: which tab to open (0 Home, 1 Insights, ...). */
+        const val EXTRA_TAB = "tab_to_open"
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
