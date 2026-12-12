@@ -1392,6 +1392,11 @@ class MainActivity : Activity() {
             "If a guarded app is in a floating, pop-up, split-screen or picture-in-picture window, Pause leaves it alone.",
             Prefs.skipFloating(this)
         ) { Prefs.setSkipFloating(this, it) }
+        switchRow(
+            card, "YouTube: Shorts only",
+            "Pause guards YouTube only while Shorts are playing. Normal videos are left alone. Needs YouTube to be in the Guarded apps list.",
+            Prefs.youtubeShortsOnly(this)
+        ) { Prefs.setYoutubeShortsOnly(this, it) }
         val hours = settingRow(card, "Guard hours", hoursRowSummary(), hoursRowValue())
         hours.view.setOnClickListener {
             showSheet(

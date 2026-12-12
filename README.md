@@ -214,7 +214,7 @@ Pause mistook for leaving. Tell me what it says.
   scrolls, only to see whether they happen in Instagram, then stops. No text events, ever.
 - No background loop, no foreground notification, no wakelocks, no network, no libraries.
 - Screen off or Instagram closed = nothing scheduled at all.
-- It cannot read your screen (`canRetrieveWindowContent` is off). It only sees which app is open.
+- It does not read your screen's text. It sees which app is open, window sizes (floating windows) and, only while YouTube is in front with "YouTube: Shorts only" on, the internal names of YouTube's screen parts (see v2.13).
 - The question screen and the timer pill are drawn as accessibility overlays, so the "draw over other
   apps" permission isn't needed. The stop screen is an ordinary screen that closes itself the moment you
   leave it.
@@ -312,3 +312,22 @@ AccessibilityService handling are unchanged.
 - 19 new starter quotes: quieter, sadder ones about time that does not come back, and a few short lines from films
   (with the film named). Existing users get them added once on first launch; nothing of yours is changed or removed.
   "Add the starter quotes back" in the Quotes tab restores any you deleted.
+
+## v2.13 — YouTube: Shorts only
+
+- New switch (Settings → Limits and schedule, on by default): with YouTube in the guarded apps, Pause runs
+  only while a Shorts video is playing. Normal videos get no question screen, timer or stop screen.
+- How: Shorts and videos share one YouTube screen, so while YouTube is in front Pause checks about once a
+  second for a big full-screen part whose internal name contains "reel" or "shorts". Three misses in a row
+  count as "a normal video". Nothing runs when YouTube is not in front. Text is never read.
+- Needs the accessibility flag `flagReportViewIds` (permission text on the Accessibility screen updated).
+- Untested on a real phone. If YouTube renames its parts in an update, Shorts may stop being noticed.
+  Turning the switch off guards all of YouTube again.
+
+## v2.14 — liquid-glass widget with the full hourly chart
+
+- The widget's hourly chart now matches Insights → "When you scroll": thicker bars, and every hour labelled
+  (12a, 1, 2 … 11, 12p, 1 … 11), the current hour in the accent colour. It is drawn to fit the widget's width.
+- The widget background is a frosted, translucent "glass" pane: tinted see-through fill, bright rim, soft
+  highlight on the top edge, faint glow along the bottom; the buttons are glass too. Android widgets cannot
+  blur the wallpaper, so the frost is a tint, not a true blur.

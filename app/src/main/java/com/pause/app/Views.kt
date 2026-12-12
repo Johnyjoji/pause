@@ -605,46 +605,41 @@ class NudgeView(
     private fun buildTiles(panel: LinearLayout, lines: List<String>) {
         val d = { v: Int -> Ui.dp(context, v) }
         val perRow = if (lines.size == 4) 2 else 3
-        var row: LinearLayout? = null
-        var inRow = 0
-        lines.forEachIndexed { i, line ->
-            if (i % perRow == 0) {
-                row = LinearLayout(context)
-                row!!.orientation = LinearLayout.HORIZONTAL
-                panel.addTo(row!!, if (i == 0) 8 else 8)
-                inRow = 0
-            }
-            val parts = line.split('\t')
-            val tile = LinearLayout(context)
-            tile.orientation = LinearLayout.VERTICAL
-            tile.background = Ui.box(context, Ui.NIGHT, 0, 0f, 14)
-            tile.setPadding(d(12), d(11), d(12), d(11))
-            val value = Ui.text(context, parts[0], 22f, Ui.PAPER, Ui.SANS_BOLD)
-            value.includeFontPadding = false
-            value.maxLines = 1
-            tile.addView(value)
-            if (parts.size > 1) tile.addTo(Ui.text(context, parts[1], 12f, Ui.NIGHT_SOFT, Ui.SANS), 4)
-            val frac = if (parts.size > 2) parts[2].toFloatOrNull() else null
-            if (frac != null) {
-                val bar = SplitBar(context)
-                val used = (frac * 1000f).toLong()
-                bar.set(listOf(Pair(used, Ui.PAPER), Pair(1000L - used, Ui.NIGHT_HAIR)))
-                tile.addTo(bar, 8, MATCH, d(4))
-            }
-            val lp = LinearLayout.LayoutParams(0, MATCH, 1f)
-            lp.leftMargin = if (inRow == 0) 0 else d(4)
-            lp.rightMargin = if (inRow == perRow - 1) 0 else d(4)
-            row!!.addView(tile, lp)
-            inRow++
-            // a short last row keeps the same tile width
-            if (i == lines.size - 1) {
-                while (inRow < perRow) {
-                    val filler = View(context)
-                    val flp = LinearLayout.LayoutParams(0, 1, 1f)
-                    flp.leftMargin = d(4)
-                    row!!.addView(filler, flp)
-                    inRow++
+        for (start in lines.indices step perRow) {
+            val row = LinearLayout(context)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.isBaselineAligned = false
+            row.weightSum = perRow.toFloat()
+            panel.addTo(row, 8)
+            for (k in 0 until perRow) {
+                val idx = start + k
+                val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+                lp.leftMargin = if (k == 0) 0 else d(4)
+                lp.rightMargin = if (k == perRow - 1) 0 else d(4)
+                if (idx >= lines.size) {
+                    // a short last row keeps the same tile width
+                    row.addView(View(context), lp)
+                    continue
                 }
+                val parts = lines[idx].split('\t')
+                val tile = LinearLayout(context)
+                tile.orientation = LinearLayout.VERTICAL
+                tile.background = Ui.box(context, Ui.NIGHT, 0, 0f, 14)
+                tile.setPadding(d(12), d(11), d(12), d(11))
+                tile.minimumHeight = d(78)
+                val value = Ui.text(context, parts[0], 22f, Ui.PAPER, Ui.SANS_BOLD)
+                value.includeFontPadding = false
+                value.maxLines = 1
+                tile.addView(value, LinearLayout.LayoutParams(WRAP, WRAP))
+                if (parts.size > 1) tile.addTo(Ui.text(context, parts[1], 12f, Ui.NIGHT_SOFT, Ui.SANS), 4)
+                val frac = if (parts.size > 2) parts[2].toFloatOrNull() else null
+                if (frac != null) {
+                    val bar = SplitBar(context)
+                    val used = (frac * 1000f).toLong()
+                    bar.set(listOf(Pair(used, Ui.PAPER), Pair(1000L - used, Ui.NIGHT_HAIR)))
+                    tile.addTo(bar, 8, MATCH, d(4))
+                }
+                row.addView(tile, lp)
             }
         }
     }

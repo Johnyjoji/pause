@@ -391,6 +391,8 @@ object Prefs {
     fun resting(c: Context): Boolean = System.currentTimeMillis() < restUntil(c)
 
     /** When on (the default), a guarded app in a floating, pop-up, split or picture-in-picture window is left alone. */
+    fun youtubeShortsOnly(c: Context): Boolean = sp(c).getBoolean("youtube_shorts_only", true)
+    fun setYoutubeShortsOnly(c: Context, v: Boolean) = sp(c).edit().putBoolean("youtube_shorts_only", v).apply()
     fun skipFloating(c: Context): Boolean = sp(c).getBoolean("skip_floating", true)
     fun setSkipFloating(c: Context, v: Boolean) = sp(c).edit().putBoolean("skip_floating", v).apply()
 

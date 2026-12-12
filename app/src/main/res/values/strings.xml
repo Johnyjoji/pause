@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pause</string>
-    <string name="service_description">Pause notices when you open a guarded app such as Instagram, asks what you came to do, and shows reminders on top of it. It looks at which app is open, how big its window is (to leave floating windows alone), and for a short while after a pull-down panel whether you tapped or scrolled in it. It never reads the text on your screen, your messages or your passwords.</string>
+    <string name="service_description">Pause notices when you open a guarded app such as Instagram, asks what you came to do, and shows reminders on top of it. It looks at which app is open, how big its window is (to leave floating windows alone), and for a short while after a pull-down panel whether you tapped or scrolled in it. For YouTube, while it is open, it also checks the internal names of the screen's parts to tell Shorts from normal videos. It never reads the text on your screen, your messages or your passwords.</string>
     <string name="widget_description">Today\'s time in your guarded apps, check-ins and your streak.</string>
 </resources>

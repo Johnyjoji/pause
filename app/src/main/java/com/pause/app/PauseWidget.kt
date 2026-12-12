@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
@@ -110,29 +111,49 @@ class PauseWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /** Minutes per hour as small bars, drawn into a bitmap (a widget cannot hold a custom view). */
-        private fun chart(hours: LongArray, nowHour: Int): Bitmap {
-            val w = 560
-            val h = 96
+        /**
+         * Minutes per hour as bars, with every hour labelled underneath, drawn into a bitmap (a widget cannot
+         * hold a custom view). The bitmap is sized to the widget so the text is not stretched.
+         */
+        private fun chart(c: Context, minWidthDp: Int, hours: LongArray, nowHour: Int): Bitmap {
+            val d = c.resources.displayMetrics.density
+            val w = ((minWidthDp - 28) * d).toInt().coerceIn(360, 1500)
+            val h = (66f * d).toInt().coerceAtLeast(120)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val text = Paint(Paint.ANTI_ALIAS_FLAG)
+            text.typeface = Ui.SANS
+            text.textAlign = Paint.Align.CENTER
+            val slot = w / 24f
+            text.textSize = minOf(slot * 0.52f, 10.5f * d)
+            val labelH = text.textSize * 1.55f
+            val base = h - labelH
             var max = 1L
             for (v in hours) if (v > max) max = v
-            val slot = w / 24f
-            val gap = slot * 0.28f
-            paint.color = Ui.HAIR
-            canvas.drawRect(0f, h - 2f, w.toFloat(), h.toFloat(), paint)
+            val gap = slot * 0.26f
+            paint.color = Color.argb(70, 95, 104, 95)
+            canvas.drawRect(0f, base, w.toFloat(), base + maxOf(2f, d), paint)
+            val radius = minOf(slot * 0.22f, 4f * d)
             for (i in 0 until 24) {
                 val v = hours[i]
-                val bh = if (v > 0L) maxOf(5f, v.toFloat() / max.toFloat() * (h - 10f)) else 3f
+                val bh = if (v > 0L) maxOf(5f * d, v.toFloat() / max.toFloat() * (base - 4f * d)) else 2f * d
                 paint.color = when {
-                    v == 0L -> Ui.HAIR
+                    v == 0L -> Color.argb(90, 95, 104, 95)
                     i == nowHour -> Ui.ACCENT
                     else -> Ui.PRIMARY
                 }
                 val x = i * slot + gap / 2f
-                canvas.drawRoundRect(x, h - bh, x + slot - gap, h.toFloat(), 4f, 4f, paint)
+                canvas.drawRoundRect(x, base - bh, x + slot - gap, base, radius, radius, paint)
+                val h12 = if (i % 12 == 0) 12 else i % 12
+                val label = when (i) {
+                    0 -> "12a"
+                    12 -> "12p"
+                    else -> h12.toString()
+                }
+                text.color = if (i == nowHour) Ui.ACCENT else Ui.INK_SOFT
+                text.isFakeBoldText = i == nowHour || i == 0 || i == 12
+                canvas.drawText(label, i * slot + slot / 2f, h - text.textSize * 0.25f, text)
             }
             return bmp
         }
@@ -194,7 +215,7 @@ class PauseWidget : AppWidgetProvider() {
             if (tall) {
                 val late = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 4
                 val day = if (night) Prefs.sum(Prefs.lastDays(c, 1, if (late) 1 else 0)) else t
-                v.setImageViewBitmap(R.id.w_chart, chart(day.hours, if (night) -1 else Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))
+                v.setImageViewBitmap(R.id.w_chart, chart(c, minW, day.hours, if (night) -1 else Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))
                 v.setTextViewText(R.id.w_rest, if (resting) "Resume Pause" else "Rest Pause")
                 v.setTextColor(R.id.w_rest, if (resting) Ui.PAPER else Ui.PRIMARY)
                 v.setInt(R.id.w_rest, "setBackgroundResource", if (resting) R.drawable.widget_btn_on else R.drawable.widget_btn)

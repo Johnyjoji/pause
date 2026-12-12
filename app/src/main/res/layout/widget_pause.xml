@@ -174,20 +174,9 @@
         <ImageView
             android:id="@+id/w_chart"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:contentDescription="Minutes per hour of the day"
+            android:layout_height="66dp"
+            android:contentDescription="Minutes per hour of the day, every hour labelled"
             android:scaleType="fitXY" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="12a" android:textColor="#5F685F" android:textSize="10sp" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="6a" android:textColor="#5F685F" android:textSize="10sp" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="12p" android:textColor="#5F685F" android:textSize="10sp" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="6p" android:textColor="#5F685F" android:textSize="10sp" />
-        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"

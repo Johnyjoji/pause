@@ -17,6 +17,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 
 /**
@@ -31,6 +33,7 @@ import android.view.inputmethod.InputMethodManager
 class PauseService : AccessibilityService() {
 
     companion object {
+        private const val YOUTUBE = "com.google.android.youtube"
         @Volatile
         var instance: PauseService? = null
 
@@ -146,6 +149,7 @@ class PauseService : AccessibilityService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    stopYtWatch()
                     handler.removeCallbacks(resumeRunnable)
                     endLimbo()
                     if (inTarget) sleepPendingPkg = targetPkg
@@ -195,6 +199,7 @@ class PauseService : AccessibilityService() {
     }
 
     private fun cleanup() {
+        stopYtWatch()
         endLimbo()
         handler.removeCallbacksAndMessages(null)
         removeGate()
@@ -229,6 +234,19 @@ class PauseService : AccessibilityService() {
         if (isTransient(pkg, cls)) return
 
         sleepPendingPkg = null
+        if (pkg == YOUTUBE && Prefs.guarded(this).contains(pkg) && Prefs.youtubeShortsOnly(this)) {
+            // YouTube: only Shorts are guarded. Normal videos are left alone (see "YouTube: Shorts only").
+            if (isFloating(event)) {
+                stopYtWatch()
+                if (inTarget && targetPkg == pkg) onLeave()
+                return
+            }
+            if (inTarget && targetPkg != pkg) onLeave() // jumped here from another guarded app
+            endLimbo()
+            startYtWatch()
+            return
+        }
+        stopYtWatch()
         if (Prefs.guarded(this).contains(pkg) && isFloating(event)) {
             // A floating / picture-in-picture window of a guarded app: leave it alone, and drop any check-in
             // that was running for the full-screen version.
@@ -313,6 +331,113 @@ class PauseService : AccessibilityService() {
         endLimbo()
         onEnter(pkg)
         gateAlreadyCounted = false
+    }
+
+    // ---- YouTube: Shorts only -------------------------------------------------------------------
+    //
+    // Shorts and normal videos live in the same YouTube screen, so Android's "a window changed" event cannot
+    // tell them apart. So while YouTube is in front (and only then) Pause looks, about every second, at the
+    // NAMES of the screen's parts (never their text) for the big full-screen Shorts player. Found: Shorts, the
+    // check-in runs. Gone for a few seconds: a normal video, nothing is shown and the clock pauses.
+    // YouTube may rename these parts in an update; if so, Shorts will stop being noticed until Pause is updated.
+
+    private var ytWatching = false
+    private var ytMisses = 0
+
+    private val ytRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!ytWatching) return
+            ytCheck()
+            if (ytWatching) handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun startYtWatch() {
+        if (ytWatching) return
+        ytWatching = true
+        ytMisses = 0
+        handler.removeCallbacks(ytRunnable)
+        handler.post(ytRunnable)
+    }
+
+    private fun stopYtWatch() {
+        if (!ytWatching) return
+        ytWatching = false
+        handler.removeCallbacks(ytRunnable)
+        if (inTarget && targetPkg == YOUTUBE) onLeave()
+    }
+
+    private fun ytCheck() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive) return
+        val shorts = youtubeShortsOnScreen() ?: return // null: YouTube is not the app on screen right now
+        if (shorts) {
+            ytMisses = 0
+            if (!(inTarget && targetPkg == YOUTUBE)) onEnter(YOUTUBE)
+        } else if (inTarget && targetPkg == YOUTUBE) {
+            ytMisses++
+            if (ytMisses >= 3) { // a normal video, three looks in a row: not just a loading moment
+                ytMisses = 0
+                onLeave()
+            }
+        }
+    }
+
+    /** True if a full-screen Shorts player is showing in YouTube, false if a normal YouTube screen is, null if
+     *  YouTube's window could not be found. Looks only at the names of the parts and their sizes. */
+    private fun youtubeShortsOnScreen(): Boolean? {
+        return try {
+            var yt: AccessibilityNodeInfo? = null
+            var h = 0
+            var w = 0
+            for (win in windows) {
+                if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val root = win.root ?: continue
+                if (root.packageName?.toString() == YOUTUBE) {
+                    val r = Rect()
+                    win.getBoundsInScreen(r)
+                    h = r.height()
+                    w = r.width()
+                    yt = root
+                    break
+                }
+                root.recycle()
+            }
+            val root = yt ?: return null
+            val found = try {
+                scanForShorts(root, w, h, IntArray(1))
+            } finally {
+                root.recycle()
+            }
+            found
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun scanForShorts(node: AccessibilityNodeInfo, winW: Int, winH: Int, budget: IntArray): Boolean {
+        if (++budget[0] > 1500) return false
+        val id = node.viewIdResourceName
+        if (id != null && node.isVisibleToUser) {
+            val l = id.lowercase()
+            if (l.contains("reel") || l.contains("shorts")) {
+                val r = Rect()
+                node.getBoundsInScreen(r)
+                // The Shorts player fills the screen. Small things with the same name (the row of Shorts on the
+                // home feed, a Shorts button) are ignored.
+                if (winH > 0 && r.height() * 100L >= winH * 60L && r.width() * 100L >= winW * 90L) return true
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val c = node.getChild(i) ?: continue
+            val hit = try {
+                scanForShorts(c, winW, winH, budget)
+            } finally {
+                c.recycle()
+            }
+            if (hit) return true
+        }
+        return false
     }
 
     /**

@@ -11,8 +11,8 @@ android {
         applicationId = "com.pause.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "2.11"
+        versionCode = 34
+        versionName = "2.14"
     }
 
     // A fixed (non-secret) debug key, so every build you download installs over the previous one
